@@ -113,10 +113,44 @@ Fuera del runtime. Pipeline offline → JSON validado con zod en la importación
 
 ## Modelo de datos
 
-Aún no hay tablas propias: los usuarios viven en `neon_auth.user` (gestionado por Neon Auth). `src/db/schema.ts` es un placeholder y no hay migraciones. `src/db/neon-auth.ts` declara `neon_auth.user` fuera de `schema.ts` para que drizzle-kit no la migre.
+8 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` custom).
 
 ### Convenciones comunes
 - `id uuid` (`gen_random_uuid()`).
 - `user_id uuid not null` → `neon_auth.user(id)` `on delete cascade`.
 - `created_at` / `updated_at` `timestamptz`.
-- Coordenadas `lat` / `lng` `double precision` en grados decimales WGS84 (`[lng, lat]` en GeoJSON y MapLibre).
+- Coordenadas `lat` / `lng` `double precision` en grados decimales WGS84 (`[lng, lat]` en GeoJSON y MapLibre). `Bbox = [west, south, east, north]`.
+- Las tablas hijas (`guide_audios`, `route_items`, `trip_items`) no tienen `user_id`: heredan el dueño del padre y se consultan siempre con join al padre filtrado por `user_id`.
+- La DB no garantiza que `place_id`/`route_id` de ítems y visitas sean del mismo usuario (salvo `RB003` en anidamiento de rutas): lo garantiza `src/server/*`.
+
+### Entidades
+
+| Tabla | Columnas clave | Únicos | Notas |
+|---|---|---|---|
+| `places` | `slug`, `name`, `summary?`, `lat`, `lng`, `city?`, `country?`, `categories[]`, `sources`, `photos`, `estimated_visit_minutes`, `origin` (`curated`/`osm`), `osm_type?`, `osm_id?`, `osm_tags?` | `(user_id, slug)`, parcial `(user_id, osm_type, osm_id)` | Un lugar puede no tener guía. Checks de rangos lat/lng, minutos 1–600, slug. |
+| `guides` | `place_id`, `slug`, `language`, `title`, `summary`, `body`, `script_long`, `script_short?`, `sources`, `content_version`, `content_hash` | `(user_id, slug)`, `(place_id, language)` | Audioguía de un lugar. |
+| `guide_audios` | `guide_id`, `variant` (`long`/`short`), `url`, `duration_seconds`, `bytes`, `sha256`, `content_version` | `(guide_id, variant)` | Solo metadatos; el audio vive en Vercel Blob. |
+| `routes` | `slug?`, `name`, `description?`, `walking_speed_kmh` | parcial `(user_id, slug)` | Contenedor jerárquico. |
+| `route_items` | `route_id`, `position`, `place_id` XOR `child_route_id` | `(route_id, place_id)`, `(route_id, child_route_id)`, `(route_id, position)` diferido | Check `route_items_one_target`. |
+| `trips` | `name`, `destination_name`, `destination_lat/lng`, `destination_bbox?`, `available_minutes`, `start_lat/lng?`, `walking_speed_kmh`, `planned_total_minutes?`, `current_place_id?` | — | Viaje planificado. |
+| `trip_items` | `trip_id`, `position`, `place_id` XOR `route_id` | `(trip_id, place_id)`, `(trip_id, route_id)`, `(trip_id, position)` diferido | Check `trip_items_one_target`. |
+| `visits` | `place_id`, `trip_id?`, `status` (`visited`/`skipped`), `visited_at`, `notes?` | — | Historial. |
+
+### Por qué cada `on delete`
+- `user_id`: **cascade** (borrar la cuenta borra todo).
+- `guides.place_id` y `guide_audios.guide_id`: **cascade** (la guía no existe sin su lugar).
+- `route_items.route_id` y `trip_items.trip_id`: **cascade** (los ítems son parte del padre).
+- `route_items.place_id`, `route_items.child_route_id`, `trip_items.place_id`, `trip_items.route_id`, `visits.place_id`: **restrict**. Reimportar o borrar nunca destruye rutas, viajes ni historial: hay que quitar el ítem primero (RB-8 informa dónde se usa).
+- `visits.trip_id` y `trips.current_place_id`: **set null** (borrar un viaje conserva las visitas).
+
+### Anidamiento de rutas
+Un solo nivel. El trigger `route_items_nesting` rechaza con códigos propios: `RB001` (la ruta hija ya contiene rutas), `RB002` (la ruta padre ya es hija de otra), `RB003` (la ruta hija es de otro usuario). El check `route_items_not_self` impide que una ruta se contenga a sí misma. Con un nivel no hay ciclos; la validación genérica vive en la lib de RB-4 y en el servidor de RB-8. `routeNestingErrorMessage` (`src/db/route-nesting.ts`) traduce estos errores a español.
+
+### Reordenar = `db.batch` con únicos diferidos
+`neon-http` no tiene transacciones interactivas; `db.batch([...])` es una transacción no interactiva. `(route_id, position)` y `(trip_id, position)` son `DEFERRABLE INITIALLY DEFERRED` y se validan al commit (no sirven como árbitro de `ON CONFLICT`). Ejemplo: `db.batch([db.update(routeItems).set({ position: 1 }).where(...), db.update(routeItems).set({ position: 0 }).where(...)])`. Estos únicos no están en `schema.ts` (Drizzle no soporta `deferrable`); viven en `drizzle/0001_route_constraints.sql`.
+
+### Lecturas base
+`src/server/places.ts` (`listPlaces`, `getPlaceById`, `findPlacesByOsmIds`): una consulta cada una, `hasGuide`/`visited` con `exists` en SQL. Las demás unidades agregan funciones en sus propios módulos.
+
+### OSM
+`origin = 'osm'` exige `osm_id`; `osm_type` y `osm_id` van juntos. Un lugar `curated` puede conservar `osm_type`/`osm_id` (adopción de RB-3). Único parcial `(user_id, osm_type, osm_id)`.
