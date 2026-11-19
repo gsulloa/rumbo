@@ -15,6 +15,8 @@ export function parseExploreMode(value: string | null): ExploreMode {
  * - `sheet` es el contenido de la hoja inferior para `selectedId`; el explorer pone el
  *   contenedor y el botón cerrar;
  * - los datos se piden con `view` (bbox/zoom) sólo si `active`, sin polling;
+ * - `overlay` (opcional): avisos de estado de la capa, se muestran bajo el buscador mientras la
+ *   capa está activa;
  * - «Agregar al viaje» usa `useTripDraft()`;
  * - si se necesita cambiar el contrato, se comenta en #2.
  */
@@ -27,7 +29,11 @@ export type ExploreLayerProps = {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
 };
-export type ExploreLayerResult = { markers: MapMarker[]; sheet: ReactNode };
+export type ExploreLayerResult = {
+  markers: MapMarker[];
+  sheet: ReactNode;
+  overlay?: ReactNode;
+};
 export type ExploreLayer = (props: ExploreLayerProps) => ExploreLayerResult;
 export const EMPTY_LAYER_RESULT: ExploreLayerResult = { markers: [], sheet: null };
 

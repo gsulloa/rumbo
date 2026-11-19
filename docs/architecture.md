@@ -70,7 +70,7 @@ Se mantiene `cacheComponents: true` (con `partialPrefetching`): el shell (layout
 - `X-Frame-Options: DENY` y `Content-Security-Policy: frame-ancestors 'none'`: anti-clickjacking.
 - `Permissions-Policy` restrictiva (sin cámara, micrófono, pagos, USB ni topics); `geolocation=(self)` porque el seguimiento de rutas usará la ubicación del propio origen.
 - **HSTS** lo envía Vercel (`max-age=63072000; includeSubDomains; preload`); no se duplica.
-- **Sin CSP completa:** Next usa scripts inline (payload RSC, hidratación) y haría falta un nonce por request vía proxy, lo que fuerza render dinámico y rompe el shell estático de `cacheComponents`. Queda como seguimiento. Si se implementa, incluir `manifest-src 'self'` (y `worker-src 'self'` si algún día hay service worker). Si se implementa, incluir además `worker-src 'self' blob:` (MapLibre usa web workers), `connect-src https://tiles.openfreemap.org` y `media-src` del dominio de Vercel Blob.
+- **Sin CSP completa:** Next usa scripts inline (payload RSC, hidratación) y haría falta un nonce por request vía proxy, lo que fuerza render dinámico y rompe el shell estático de `cacheComponents`. Queda como seguimiento. Si se implementa, incluir `manifest-src 'self'` (y `worker-src 'self'` si algún día hay service worker). Si se implementa, incluir además `worker-src 'self' blob:` (MapLibre usa web workers), `connect-src https://tiles.openfreemap.org https://overpass-api.de` (y el espejo de Overpass si se configura) y `media-src` del dominio de Vercel Blob.
 - **Neon Auth no se ve afectado:** usa una ventana emergente solo si la app corre dentro de un iframe; con `DENY` siempre redirige a página completa. Por eso no se pone `Cross-Origin-Opener-Policy`.
 - Las Server Actions ya validan `Origin` (protección CSRF integrada de Next).
 
@@ -174,6 +174,15 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 - **Borrar** se bloquea si la ruta se usa en otras rutas o en viajes (mensaje con los nombres); las FK `restrict` son el respaldo.
 - **404:** un id ajeno, inexistente o no uuid devuelve `notFound()` en detalle y editor.
 - **`getRouteGraph(userId, ids)`** es el contrato para RB-13: rutas pedidas del usuario + sus hijas directas y los lugares que usan.
+
+### Datos externos: Overpass (RB-12)
+
+- **Desde el cliente (D10):** el modo «Explorar todo» consulta Overpass directamente desde el navegador: cero invocaciones de Vercel, cuota por IP del usuario, CORS abierto y sin secretos. `POST` con cuerpo `application/x-www-form-urlencoded` (petición CORS simple, sin preflight). Endpoint configurable con `NEXT_PUBLIC_OVERPASS_URL`.
+- **Política respetada** ([instancias públicas](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances)): solo zoom >= 15; debounce de 800 ms (además de los 400 ms del mapa); `AbortController`; grilla de 0,01° con caché LRU de 64 celdas y TTL de 15 min en memoria; `[timeout:15]` y `out center tags 300`; backoff de 2/4/8 s ante 429/504; máximo 40 celdas por vista.
+- **Persistencia:** solo se guarda el POI que el usuario agrega (`origin = 'osm'`, slug `<nombre>-osm-<tipo>-<id>`, `sources` OSM/ODbL, `osm_tags` con lista blanca de 19 claves), idempotente por `(user_id, osm_type, osm_id)`.
+- **Coincidencias con la biblioteca:** Server Action `matchOsmPlaces`, una por lote de POIs nuevos.
+- **Atribución:** control del mapa + `OsmAttribution` en la hoja; RB-6 debe usarla en la ficha de lugares con `origin = osm`.
+- **Contrato de capa:** `ExploreLayerResult` gana `overlay?` (avisos de estado bajo el buscador).
 
 ## Límites de la capa gratuita
 
