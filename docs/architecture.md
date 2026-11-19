@@ -165,6 +165,16 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 - **Recientes:** `localStorage` con la clave `rumbo:recent-destinations:v1` (máx. 5, no es por
   usuario).
 
+### Rutas jerárquicas (RB-8)
+
+- **Módulos:** `src/server/routes.ts` (lecturas y escrituras), `src/app/actions/routes.ts` (Server Actions con zod) y `src/lib/route-editor.ts` (lógica pura del editor, con test).
+- **Un round-trip por pantalla:** el grafo completo del usuario (rutas, ítems y lugares) se carga en un solo `db.batch` (tope 300 rutas / 500 lugares). Duración, `canNest` y orden por cercanía se calculan en JS; solo los conteos de uso en viajes van en SQL.
+- **Guardar** reemplaza los ítems en un `db.batch` atómico (`update routes` + `delete route_items` + `insert route_items` con posiciones 0..n-1); `createRoute` genera el `id` en el servidor para insertar ruta e ítems en el mismo batch.
+- **Validación (D14):** cada lugar y subruta referenciada debe ser del usuario, luego `validateRouteGraph({maxDepth: 1})` sobre un grafo simulado. El trigger `route_items_nesting` queda como respaldo y su error se traduce con `routeNestingErrorMessage`.
+- **Borrar** se bloquea si la ruta se usa en otras rutas o en viajes (mensaje con los nombres); las FK `restrict` son el respaldo.
+- **404:** un id ajeno, inexistente o no uuid devuelve `notFound()` en detalle y editor.
+- **`getRouteGraph(userId, ids)`** es el contrato para RB-13: rutas pedidas del usuario + sus hijas directas y los lugares que usan.
+
 ## Límites de la capa gratuita
 
 | Límite | Regla de diseño |
