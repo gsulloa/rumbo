@@ -195,6 +195,13 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 - **Atribución:** control del mapa + `OsmAttribution` en la hoja; RB-6 debe usarla en la ficha de lugares con `origin = osm`.
 - **Contrato de capa:** `ExploreLayerResult` gana `overlay?` (avisos de estado bajo el buscador).
 
+### Recorrido (RB-9)
+- Módulos: lógica pura en `src/lib/trip-run.ts`; datos en `src/server/{visits,trip-run}.ts`; actions en `src/app/actions/visits.ts`; pantalla en `/viajes/[id]/recorrido`.
+- El estado de una parada es su última visita del viaje (`visited`, `skipped` o pendiente). Una omitida cuenta como hecha para avanzar y completar el viaje, pero no como visitada.
+- Marcar avanza `trips.current_place_id` a la siguiente pendiente (con vuelta al inicio). Deshacer borra la última visita del viaje y vuelve a esa parada.
+- Lecturas: `getTripDetail` + `current_place_id` + visitas en paralelo, luego guías y audios de las paradas con guía. Escrituras: un `db.batch` atómico (insert/delete de visita + update de `trips`), siempre con `user_id` y validando que el lugar sea parada del viaje.
+- Privacidad: la ubicación vive sólo en el cliente (`watchPosition`), nunca se envía ni se guarda. Anterior/siguiente del lock screen saltan entre paradas con guía.
+
 ## Límites de la capa gratuita
 
 | Límite | Regla de diseño |
