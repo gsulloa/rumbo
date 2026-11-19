@@ -5,6 +5,8 @@ import { PlayerProvider } from "@/components/audio/player-provider";
 import { NavLinks, NavList } from "@/components/app-shell/nav-links";
 import { UserMenu } from "@/components/app-shell/user-menu";
 import { UserMenuSkeleton } from "@/components/app-shell/user-menu-skeleton";
+import { OfflineIndicator } from "@/components/pwa/offline-indicator";
+import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -17,6 +19,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <UserMenu />
         </Suspense>
       </header>
+      <OfflineIndicator />
+      <ServiceWorkerRegister />
       <div className="flex flex-1">
         <aside className="hidden w-60 shrink-0 border-r md:block">
           <nav aria-label="Principal" className="sticky top-14 p-3">

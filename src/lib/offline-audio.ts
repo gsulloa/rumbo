@@ -1,0 +1,134 @@
+import {
+  OFFLINE_AUDIO_CACHE,
+  OFFLINE_REGISTRY_KEY,
+  parseOfflineRegistry,
+  urlsToRemove,
+  withTrip,
+  withoutTrip,
+  type OfflineRegistry,
+  type TripAudioEntry,
+} from "./offline-set.ts";
+
+export type DownloadProgress = {
+  doneFiles: number;
+  totalFiles: number;
+  doneBytes: number;
+  totalBytes: number;
+};
+
+export function isOfflineSupported(): boolean {
+  return typeof window !== "undefined" && "caches" in window && "serviceWorker" in navigator;
+}
+
+export function readRegistry(): OfflineRegistry {
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_REGISTRY_KEY);
+    return raw ? parseOfflineRegistry(JSON.parse(raw)) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeRegistry(reg: OfflineRegistry): void {
+  try {
+    window.localStorage.setItem(OFFLINE_REGISTRY_KEY, JSON.stringify(reg));
+  } catch {
+    // Safari privado / cuota: el registro es best-effort.
+  }
+}
+
+export async function getCachedUrls(urls: readonly string[]): Promise<Set<string>> {
+  const cache = await caches.open(OFFLINE_AUDIO_CACHE);
+  const found = new Set<string>();
+  await Promise.all(
+    urls.map(async (url) => {
+      if (await cache.match(url, { ignoreVary: true })) found.add(url);
+    }),
+  );
+  return found;
+}
+
+export async function isTripDownloaded(urls: readonly string[]): Promise<boolean> {
+  const cached = await getCachedUrls(urls);
+  return urls.every((u) => cached.has(u));
+}
+
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    return (await navigator.storage?.persist?.()) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+export async function estimateUsage(): Promise<{ usage: number; quota: number } | null> {
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (!est || est.usage === undefined || est.quota === undefined) return null;
+    return { usage: est.usage, quota: est.quota };
+  } catch {
+    return null;
+  }
+}
+
+export async function downloadTripAudio(
+  tripId: string,
+  entries: readonly TripAudioEntry[],
+  onProgress: (p: DownloadProgress) => void,
+): Promise<void> {
+  void requestPersistentStorage();
+  const urls = entries.map((e) => e.url);
+  // Antes de bajar: así «Quitar descarga» también limpia descargas parciales.
+  writeRegistry(withTrip(readRegistry(), tripId, urls));
+
+  const cache = await caches.open(OFFLINE_AUDIO_CACHE);
+  const cached = await getCachedUrls(urls);
+  const totalBytes = entries.reduce((s, e) => s + e.bytes, 0);
+  let doneFiles = 0;
+  let doneBytes = 0;
+  for (const e of entries) {
+    if (cached.has(e.url)) {
+      doneFiles += 1;
+      doneBytes += e.bytes;
+    }
+  }
+  const emit = () => onProgress({ doneFiles, totalFiles: entries.length, doneBytes, totalBytes });
+  emit();
+
+  for (const e of entries) {
+    if (cached.has(e.url)) continue;
+    try {
+      const res = await fetch(e.url, { mode: "cors", credentials: "omit" });
+      if (!res.ok || res.type === "opaque") {
+        throw new Error("No se pudo descargar un audio (" + res.status + ").");
+      }
+      await cache.put(e.url, res);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "QuotaExceededError") {
+        throw new Error("No hay espacio suficiente en el dispositivo.");
+      }
+      if (err instanceof TypeError) {
+        throw new Error("Sin conexión: la descarga quedó incompleta.");
+      }
+      throw err;
+    }
+    doneFiles += 1;
+    doneBytes += e.bytes;
+    emit();
+  }
+}
+
+export async function removeTripAudio(
+  tripId: string,
+  currentUrls: readonly string[],
+): Promise<number> {
+  const reg = readRegistry();
+  const toDelete = urlsToRemove(reg, tripId, currentUrls);
+  const cache = await caches.open(OFFLINE_AUDIO_CACHE);
+  let removed = 0;
+  for (const url of toDelete) {
+    if (await cache.delete(url)) removed += 1;
+  }
+  writeRegistry(withoutTrip(reg, tripId));
+  return removed;
+}
