@@ -1,0 +1,310 @@
+"use client";
+
+// Regla: ningún archivo fuera de `src/components/map/` importa este archivo ni
+// `maplibre-gl`. Las páginas usan `LazyRumboMap` y los tipos vienen de `@/lib/map-types`.
+
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  AttributionControl,
+  GeolocateControl,
+  Map as MapLibreMap,
+  NavigationControl,
+  type GeoJSONSource,
+} from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { cn } from "@/lib/utils";
+import {
+  boundsOf,
+  markersToFeatureCollection,
+  pointFeatureCollection,
+  routeLineFeatureCollection,
+  routeStopsFeatureCollection,
+} from "@/lib/map-geojson";
+import {
+  DEFAULT_MAP_CENTER,
+  DEFAULT_MAP_ZOOM,
+  type MapView,
+  type RumboMapProps,
+} from "@/lib/map-types";
+
+const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const VIEW_CHANGE_DEBOUNCE_MS = 400;
+const OSM_ATTRIBUTION_HTML =
+  '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL)</a>';
+
+const SRC_ROUTE_LINE = "rumbo-route-line";
+const SRC_ROUTE_STOPS = "rumbo-route-stops";
+const SRC_USER = "rumbo-user";
+const EMPTY = { type: "FeatureCollection", features: [] } as const;
+
+type GeoJsonData = Parameters<GeoJSONSource["setData"]>[0];
+
+function setSourceData(map: MapLibreMap, id: string, data: unknown) {
+  (map.getSource(id) as GeoJSONSource | undefined)?.setData(data as GeoJsonData);
+}
+
+function addBaseLayers(map: MapLibreMap) {
+  map.addSource(SRC_ROUTE_LINE, { type: "geojson", data: EMPTY as unknown as GeoJsonData });
+  map.addLayer({
+    id: SRC_ROUTE_LINE,
+    type: "line",
+    source: SRC_ROUTE_LINE,
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint: { "line-color": "#0F766E", "line-width": 4, "line-opacity": 0.85 },
+  });
+
+  map.addSource(SRC_ROUTE_STOPS, { type: "geojson", data: EMPTY as unknown as GeoJsonData });
+  map.addLayer({
+    id: "rumbo-route-stops-circle",
+    type: "circle",
+    source: SRC_ROUTE_STOPS,
+    paint: {
+      "circle-radius": 10,
+      "circle-color": "#0F766E",
+      "circle-stroke-color": "#FFFFFF",
+      "circle-stroke-width": 2,
+    },
+  });
+  map.addLayer({
+    id: "rumbo-route-stops-label",
+    type: "symbol",
+    source: SRC_ROUTE_STOPS,
+    layout: {
+      "text-field": ["get", "n"],
+      "text-font": ["Noto Sans Bold"],
+      "text-size": 11,
+      "text-allow-overlap": true,
+      "text-ignore-placement": true,
+    },
+    paint: { "text-color": "#FFFFFF" },
+  });
+
+  map.addSource(SRC_USER, { type: "geojson", data: EMPTY as unknown as GeoJsonData });
+  map.addLayer({
+    id: SRC_USER,
+    type: "circle",
+    source: SRC_USER,
+    paint: {
+      "circle-radius": 7,
+      "circle-color": "#2563EB",
+      "circle-stroke-color": "#FFFFFF",
+      "circle-stroke-width": 3,
+    },
+  });
+}
+
+export function RumboMap({
+  layers,
+  onMarkerClick,
+  route,
+  userLocation,
+  fitTo,
+  fitKey,
+  onViewChange,
+  initialView,
+  className,
+}: RumboMapProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [map, setMap] = useState<MapLibreMap | null>(null);
+  const circleLayerIdsRef = useRef<string[]>([]);
+  const circleToLayerIdRef = useRef<Map<string, string>>(new Map());
+  const lastFitKeyRef = useRef<string | null>(null);
+  const addedLayersRef = useRef<Set<string>>(new Set());
+
+  const emitView = useEffectEvent((view: MapView) => {
+    onViewChange?.(view);
+  });
+  const markerClicked = useEffectEvent((circleLayerId: string, markerId: string) => {
+    const layerId = circleToLayerIdRef.current.get(circleLayerId);
+    if (layerId !== undefined) onMarkerClick?.(layerId, markerId);
+  });
+  const readInitialView = useEffectEvent(
+    () => initialView ?? { center: DEFAULT_MAP_CENTER, zoom: DEFAULT_MAP_ZOOM },
+  );
+
+  // Creación del mapa (una sola vez).
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const initial = readInitialView();
+    const instance = new MapLibreMap({
+      container,
+      style: STYLE_URL,
+      center: [initial.center.lng, initial.center.lat],
+      zoom: initial.zoom,
+      attributionControl: false,
+      dragRotate: false,
+      pitchWithRotate: false,
+    });
+    instance.touchZoomRotate.disableRotation();
+    instance.addControl(
+      new AttributionControl({ compact: false, customAttribution: OSM_ATTRIBUTION_HTML }),
+      "bottom-right",
+    );
+    instance.addControl(new NavigationControl({ showCompass: false }), "top-right");
+    instance.addControl(
+      new GeolocateControl({
+        positionOptions: { enableHighAccuracy: true },
+        trackUserLocation: true,
+      }),
+      "top-right",
+    );
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const emitViewSoon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const b = instance.getBounds();
+        const c = instance.getCenter();
+        emitView({
+          bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+          zoom: instance.getZoom(),
+          center: { lat: c.lat, lng: c.lng },
+        });
+      }, VIEW_CHANGE_DEBOUNCE_MS);
+    };
+
+    instance.on("load", () => {
+      addBaseLayers(instance);
+      setMap(instance);
+      emitViewSoon();
+    });
+    instance.on("moveend", emitViewSoon);
+    instance.on("click", (e) => {
+      const ids = [...circleLayerIdsRef.current];
+      if (!ids.length) return;
+      const f = instance.queryRenderedFeatures(e.point, { layers: ids })[0];
+      if (f) markerClicked(f.layer.id, String(f.properties.id));
+    });
+    instance.on("mousemove", (e) => {
+      const ids = [...circleLayerIdsRef.current];
+      const hit = ids.length > 0 && instance.queryRenderedFeatures(e.point, { layers: ids }).length > 0;
+      instance.getCanvas().style.cursor = hit ? "pointer" : "";
+    });
+
+    return () => {
+      clearTimeout(timer);
+      instance.remove();
+      addedLayersRef.current = new Set();
+      circleLayerIdsRef.current = [];
+      circleToLayerIdRef.current = new Map();
+      lastFitKeyRef.current = null;
+      setMap(null);
+    };
+  }, []);
+
+  // Capas de marcadores.
+  useEffect(() => {
+    if (!map) return;
+    const current = new Set<string>();
+    const circleIds: string[] = [];
+    const circleToLayer = new Map<string, string>();
+    for (const layer of layers ?? []) {
+      const srcId = `rumbo-layer-${layer.id}`;
+      const circleId = `${srcId}-circle`;
+      const labelId = `${srcId}-label`;
+      const data = markersToFeatureCollection(layer.markers, layer.style);
+      const src = map.getSource(srcId) as GeoJSONSource | undefined;
+      if (src) {
+        src.setData(data as GeoJsonData);
+      } else {
+        map.addSource(srcId, { type: "geojson", data: data as GeoJsonData });
+        map.addLayer({
+          id: circleId,
+          type: "circle",
+          source: srcId,
+          paint: {
+            "circle-color": ["get", "color"],
+            "circle-radius": ["get", "radius"],
+            "circle-stroke-color": "#FFFFFF",
+            "circle-stroke-width": 2,
+          },
+        });
+        map.addLayer({
+          id: labelId,
+          type: "symbol",
+          source: srcId,
+          minzoom: 14,
+          layout: {
+            "text-field": ["get", "label"],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 12,
+            "text-offset": [0, 1.1],
+            "text-anchor": "top",
+            "text-optional": true,
+          },
+          paint: {
+            "text-color": "#0F172A",
+            "text-halo-color": "#FFFFFF",
+            "text-halo-width": 1.5,
+          },
+        });
+      }
+      current.add(layer.id);
+      circleIds.push(circleId);
+      circleToLayer.set(circleId, layer.id);
+    }
+    for (const oldId of addedLayersRef.current) {
+      if (current.has(oldId)) continue;
+      const srcId = `rumbo-layer-${oldId}`;
+      if (map.getLayer(`${srcId}-label`)) map.removeLayer(`${srcId}-label`);
+      if (map.getLayer(`${srcId}-circle`)) map.removeLayer(`${srcId}-circle`);
+      if (map.getSource(srcId)) map.removeSource(srcId);
+    }
+    addedLayersRef.current = current;
+    circleLayerIdsRef.current = circleIds;
+    circleToLayerIdRef.current = circleToLayer;
+  }, [map, layers]);
+
+  // Ruta.
+  useEffect(() => {
+    if (!map) return;
+    setSourceData(map, SRC_ROUTE_LINE, routeLineFeatureCollection(route ?? []));
+    setSourceData(map, SRC_ROUTE_STOPS, routeStopsFeatureCollection(route ?? []));
+  }, [map, route]);
+
+  // Ubicación del usuario.
+  const userLat = userLocation?.lat;
+  const userLng = userLocation?.lng;
+  useEffect(() => {
+    if (!map) return;
+    setSourceData(
+      map,
+      SRC_USER,
+      pointFeatureCollection(
+        userLat !== undefined && userLng !== undefined ? { lat: userLat, lng: userLng } : null,
+      ),
+    );
+  }, [map, userLat, userLng]);
+
+  // Encuadre.
+  useEffect(() => {
+    if (!map || !fitTo) return;
+    const key = JSON.stringify([fitTo, fitKey ?? null]);
+    if (key === lastFitKeyRef.current) return;
+    let bbox;
+    if (fitTo === "markers") {
+      bbox = boundsOf((layers ?? []).flatMap((l) => l.markers));
+    } else if (fitTo === "route") {
+      bbox = boundsOf(route ?? []);
+    } else {
+      bbox = fitTo.bbox;
+    }
+    if (!bbox) return;
+    const [w, s, e, n] = bbox;
+    map.fitBounds(
+      [
+        [w, s],
+        [e, n],
+      ],
+      { padding: 48, maxZoom: 16 },
+    );
+    lastFitKeyRef.current = key;
+  }, [map, fitTo, fitKey, layers, route]);
+
+  return (
+    <div className={cn("absolute inset-0", className)}>
+      <div ref={containerRef} className="h-full w-full" />
+    </div>
+  );
+}

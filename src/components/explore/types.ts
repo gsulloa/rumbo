@@ -1,0 +1,35 @@
+import type { ReactNode } from "react";
+import type { MapMarker, MapView } from "@/lib/map-types";
+import type { TripDraftDestination } from "@/lib/trip-draft";
+
+export type ExploreMode = "todo" | "guias";
+export const DEFAULT_EXPLORE_MODE: ExploreMode = "guias";
+export function parseExploreMode(value: string | null): ExploreMode {
+  return value === "todo" ? "todo" : DEFAULT_EXPLORE_MODE;
+}
+
+/**
+ * Contrato de capa del explorador:
+ * - una capa es un hook que se llama en cada render del explorer (respetar las reglas de hooks);
+ * - `markers` debe tener referencia estable (`useMemo`);
+ * - `sheet` es el contenido de la hoja inferior para `selectedId`; el explorer pone el
+ *   contenedor y el botón cerrar;
+ * - los datos se piden con `view` (bbox/zoom) sólo si `active`, sin polling;
+ * - «Agregar al viaje» usa `useTripDraft()`;
+ * - si se necesita cambiar el contrato, se comenta en #2.
+ */
+export type ExploreLayerProps = {
+  /** Última vista emitida por el mapa (debounced); null antes del primer load. */
+  view: MapView | null;
+  /** false → no pedir datos; devolver EMPTY_LAYER_RESULT. */
+  active: boolean;
+  /** Marcador seleccionado en ESTA capa (para state "selected" y para la hoja). */
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+};
+export type ExploreLayerResult = { markers: MapMarker[]; sheet: ReactNode };
+export type ExploreLayer = (props: ExploreLayerProps) => ExploreLayerResult;
+export const EMPTY_LAYER_RESULT: ExploreLayerResult = { markers: [], sheet: null };
+
+export type ExploreDestination = TripDraftDestination; // RB-14 puede devolver un superconjunto
+export type DestinationSearchProps = { onSelect: (destination: ExploreDestination) => void };

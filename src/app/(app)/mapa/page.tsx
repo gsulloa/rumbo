@@ -1,28 +1,16 @@
 import { Suspense } from "react";
-import { Card, CardContent } from "@/components/ui/card";
-import { getCurrentUser } from "@/server/auth";
+import { Explorer } from "@/components/explore/explorer";
+import { ExplorerSkeleton } from "@/components/explore/explorer-frame";
 
 export const metadata = { title: "Mapa" };
 
-async function Greeting() {
-  const user = await getCurrentUser();
-  const firstName = (user.name || user.email).split(" ")[0];
-  return <p className="text-sm text-muted-foreground">Hola, {firstName}.</p>;
-}
-
 export default function MapaPage() {
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold">Mapa</h1>
-      <Suspense fallback={<p className="text-sm text-muted-foreground">Cargando…</p>}>
-        <Greeting />
+    <>
+      <h1 className="sr-only">Mapa</h1>
+      <Suspense fallback={<ExplorerSkeleton />}>
+        <Explorer />
       </Suspense>
-      <Card>
-        <CardContent className="text-sm text-muted-foreground">
-          Aquí verás tus lugares en el mapa y podrás recorrer tus rutas. Esta sección estará
-          disponible pronto.
-        </CardContent>
-      </Card>
-    </div>
+    </>
   );
 }
