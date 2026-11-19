@@ -133,6 +133,18 @@ deduplica lugares (se queda la primera aparición) y devuelve el `path` de rutas
 caminos son abiertos (no vuelven al inicio). Los valores no se redondean (la UI redondea). El bbox
 no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 
+### Mapa y explorador (RB-5)
+
+- **`maplibre-gl` 5.x**, no la 6.x: la 6.x es ESM y resuelve el worker en runtime con `new URL(..., import.meta.url)`, que Turbopack no publica en `/_next/static`. La 5.x trae el worker embebido. Migrar a 6.x exigiría copiar el worker a `public/`, usar `setWorkerUrl` y excluirlo del matcher de `src/proxy.ts`.
+- **`LazyRumboMap`** (`src/components/map/lazy-rumbo-map.tsx`) es el único punto de entrada: carga `rumbo-map.tsx` con `next/dynamic` (`ssr: false`), así que el bundle de MapLibre solo se descarga en páginas con mapa. Nada fuera de `src/components/map/` importa `maplibre-gl`.
+- **Atribución:** `AttributionControl` sin compactar, abajo a la derecha, con «© OpenStreetMap contributors (ODbL)» más la del TileJSON de OpenFreeMap (OpenMapTiles). Siempre visible.
+- **Contrato de capa** (`src/components/explore/types.ts`): hook `({view, active, selectedId, onSelect}) => {markers, sheet}`. Stubs con dueña: `guides-layer.tsx` (RB-6, #8), `osm-layer.tsx` (RB-12, #15) y `destination-search.tsx` (RB-14, #17).
+- **`?modo=`** (`todo` | `guias`, por defecto `guias`) se escribe con `window.history.replaceState`: cambiar de modo no hace requests al servidor.
+- **Borrador de viaje** en `localStorage` (`rumbo:trip-draft:v1`, máx. 100 ítems, sin coordenadas). No es por usuario: RB-13 debe validar cada id contra `user_id` en el servidor y descartar los ajenos o inexistentes.
+- **`--mini-player-height`:** el explorador reserva `var(--mini-player-height, 0px)` en su borde inferior; el mini-player puede publicarla en `document.documentElement`.
+- **Centro por defecto:** Valencia (`39.4699, -0.3763`, zoom 14).
+- `/dev/mapa` solo existe fuera de producción (`VERCEL_ENV` distinto de `production`, o `NODE_ENV` sin Vercel).
+
 ## Límites de la capa gratuita
 
 | Límite | Regla de diseño |
