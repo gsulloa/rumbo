@@ -13,7 +13,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
-    "content-import": "tsx scripts/content-import/cli.ts"
+    "content-import": "tsx scripts/content-import/cli.ts",
+    "tts:kokoro": "uv run scripts/tts/kokoro_generate.py"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

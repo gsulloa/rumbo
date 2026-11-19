@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { countWords, formatContentErrors } from "./common.ts";
@@ -9,12 +10,6 @@ const root = fileURLToPath(new URL("../../../content/", import.meta.url));
 
 function readJson(rel: string): ContentFile {
   return { file: `content/${rel}`, data: JSON.parse(readFileSync(`${root}${rel}`, "utf8")) };
-}
-
-function listFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? listFiles(`${dir}${e.name}/`) : [`${dir}${e.name}`],
-  );
 }
 
 const placeDirs = readdirSync(`${root}places`, { withFileTypes: true })
@@ -71,6 +66,8 @@ test("seed: script.long entre 300 y 550 palabras", () => {
 });
 
 test("seed: sin audio commiteado", () => {
-  const bad = listFiles(root).filter((f) => /\.(mp3|wav)$/i.test(f));
+  // Los MP3 generados localmente están en .gitignore: solo importa lo que git versiona.
+  const tracked = execFileSync("git", ["ls-files", "--", root], { encoding: "utf8" }).split("\n");
+  const bad = tracked.filter((f) => /\.(mp3|wav)$/i.test(f));
   assert.deepEqual(bad, []);
 });
