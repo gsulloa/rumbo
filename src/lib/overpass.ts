@@ -185,6 +185,14 @@ const overpassElementSchema = z.object({
   tags: z.record(z.string(), z.unknown()).optional(),
 });
 
+/** Overpass responde 200 con `remark` ante timeouts/falta de memoria: resultado incompleto. */
+export function overpassRemarkError(json: unknown): boolean {
+  if (typeof json !== "object" || json === null) return false;
+  const remark = (json as { remark?: unknown }).remark;
+  if (typeof remark !== "string") return false;
+  return /runtime error|timed out|out of memory|too busy|rate.?limit/i.test(remark);
+}
+
 export function parseOverpass(json: unknown): OsmPoi[] {
   const env = overpassEnvelopeSchema.safeParse(json);
   if (!env.success) return [];

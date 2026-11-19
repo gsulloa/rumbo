@@ -8,6 +8,7 @@ import {
   cellsForBbox,
   osmPlaceInputSchema,
   osmSlug,
+  overpassRemarkError,
   parseOverpass,
   safeHttpUrl,
   snapBbox,
@@ -16,7 +17,11 @@ import {
 
 test("buildOverpassQuery: bbox, filtros y límite", () => {
   const q = buildOverpassQuery([-0.38, 39.47, -0.37, 39.48]);
-  assert.ok(q.includes("[out:json][timeout:15][bbox:39.47000,-0.38000,39.48000,-0.37000]"));
+  assert.ok(
+    q.includes(
+      "[out:json][timeout:15][bbox:39.47000,-0.38000,39.48000,-0.37000]",
+    ),
+  );
   assert.ok(q.includes('nwr["amenity"="place_of_worship"]["name"];'));
   assert.ok(q.endsWith("out center tags 300;"));
   const park = buildOverpassQuery([-0.38, 39.47, -0.37, 39.48], ["park"]);
@@ -28,11 +33,34 @@ test("buildOverpassQuery: bbox, filtros y límite", () => {
 test("parseOverpass: node, way con center, descartes y whitelist", () => {
   const pois = parseOverpass({
     elements: [
-      { type: "node", id: 1, lat: 39.47, lon: -0.37, tags: { name: " Catedral ", amenity: "place_of_worship", foo: "x" } },
-      { type: "way", id: 2, center: { lat: 39.48, lon: -0.36 }, tags: { name: "Torres", historic: "city_gate" } },
-      { type: "node", id: 3, lat: 39.47, lon: -0.37, tags: { amenity: "place_of_worship" } },
+      {
+        type: "node",
+        id: 1,
+        lat: 39.47,
+        lon: -0.37,
+        tags: { name: " Catedral ", amenity: "place_of_worship", foo: "x" },
+      },
+      {
+        type: "way",
+        id: 2,
+        center: { lat: 39.48, lon: -0.36 },
+        tags: { name: "Torres", historic: "city_gate" },
+      },
+      {
+        type: "node",
+        id: 3,
+        lat: 39.47,
+        lon: -0.37,
+        tags: { amenity: "place_of_worship" },
+      },
       { type: "way", id: 4, tags: { name: "Sin centro" } },
-      { type: "node", id: 1, lat: 39.47, lon: -0.37, tags: { name: "Duplicado" } },
+      {
+        type: "node",
+        id: 1,
+        lat: 39.47,
+        lon: -0.37,
+        tags: { name: "Duplicado" },
+      },
     ],
   });
   assert.equal(pois.length, 2);
@@ -45,8 +73,14 @@ test("parseOverpass: node, way con center, descartes y whitelist", () => {
 });
 
 test("categoryOf", () => {
-  assert.equal(categoryOf({ amenity: "place_of_worship", religion: "jewish" }), "sinagoga");
-  assert.equal(categoryOf({ amenity: "place_of_worship", religion: "muslim" }), "mezquita");
+  assert.equal(
+    categoryOf({ amenity: "place_of_worship", religion: "jewish" }),
+    "sinagoga",
+  );
+  assert.equal(
+    categoryOf({ amenity: "place_of_worship", religion: "muslim" }),
+    "mezquita",
+  );
   assert.equal(categoryOf({ tourism: "museum" }), "museo");
   assert.equal(categoryOf({ tourism: "viewpoint" }), "mirador");
   assert.equal(categoryOf({ historic: "castle" }), "edificio-historico");
@@ -54,7 +88,9 @@ test("categoryOf", () => {
 });
 
 test("snapBbox y celdas", () => {
-  const b: [number, number, number, number] = [-0.3763, 39.4699, -0.3651, 39.4788];
+  const b: [number, number, number, number] = [
+    -0.3763, 39.4699, -0.3651, 39.4788,
+  ];
   const snapped = snapBbox(b);
   assert.deepEqual(snapped, [-0.38, 39.46, -0.36, 39.48]);
   assert.deepEqual(snapBbox([-0.3762, 39.4691, -0.3652, 39.4787]), snapped);
@@ -64,7 +100,10 @@ test("snapBbox y celdas", () => {
 });
 
 test("osmSlug", () => {
-  assert.equal(osmSlug("Torres de Serranos", "way", 123), "torres-de-serranos-osm-way-123");
+  assert.equal(
+    osmSlug("Torres de Serranos", "way", 123),
+    "torres-de-serranos-osm-way-123",
+  );
   assert.equal(osmSlug("東京", "node", 5), "osm-node-5");
   assert.equal(
     osmSlug("Plaça de la Mare de Déu", "node", 9),
@@ -99,7 +138,41 @@ test("TtlLruCache", () => {
 });
 
 test("osmPlaceInputSchema", () => {
-  const ok = { osmType: "node", osmId: 1, name: "X", lat: 1, lng: 2, category: null, tags: {} };
+  const ok = {
+    osmType: "node",
+    osmId: 1,
+    name: "X",
+    lat: 1,
+    lng: 2,
+    category: null,
+    tags: {},
+  };
   assert.ok(osmPlaceInputSchema.safeParse(ok).success);
-  assert.equal(osmPlaceInputSchema.safeParse({ ...ok, tags: { foo: "x" } }).success, false);
+  assert.equal(
+    osmPlaceInputSchema.safeParse({ ...ok, tags: { foo: "x" } }).success,
+    false,
+  );
+});
+
+test("overpassRemarkError", () => {
+  assert.equal(
+    overpassRemarkError({
+      elements: [],
+      remark: 'runtime error: Query timed out in "query" at line 3',
+    }),
+    true,
+  );
+  assert.equal(
+    overpassRemarkError({
+      elements: [],
+      remark: "runtime error: Query ran out of memory",
+    }),
+    true,
+  );
+  assert.equal(overpassRemarkError({ elements: [] }), false);
+  assert.equal(
+    overpassRemarkError({ elements: [], remark: "something harmless" }),
+    false,
+  );
+  assert.equal(overpassRemarkError(null), false);
 });

@@ -15,6 +15,7 @@ import {
   cellOfPoint,
   cellsForBbox,
   osmPoiKey,
+  overpassRemarkError,
   parseOverpass,
   snapBbox,
   type OsmPoi,
@@ -24,7 +25,9 @@ export type OsmPoisStatus = "idle" | "zoom" | "too-large" | "loading" | "ready" 
 
 const OVERPASS_URL = process.env.NEXT_PUBLIC_OVERPASS_URL || OVERPASS_DEFAULT_URL;
 // Datos públicos de OSM (no por usuario): seguro mantener en memoria de módulo.
-const cellCache = new TtlLruCache<OsmPoi[]>(OSM_CACHE_MAX_CELLS, OSM_CACHE_TTL_MS);
+// `partialAt`: nº de celdas de la consulta si la respuesta vino truncada (0 = completa).
+type CellEntry = { pois: OsmPoi[]; partialAt: number };
+const cellCache = new TtlLruCache<CellEntry>(OSM_CACHE_MAX_CELLS, OSM_CACHE_TTL_MS);
 const DEBOUNCE_MS = 800;
 const BACKOFF_MS = [2000, 4000, 8000];
 
@@ -34,7 +37,7 @@ function collect(cells: string[]): OsmPoi[] {
   const seen = new Set<string>();
   const out: OsmPoi[] = [];
   for (const k of cells) {
-    for (const p of cellCache.get(k) ?? []) {
+    for (const p of cellCache.get(k)?.pois ?? []) {
       const key = osmPoiKey(p.osmType, p.osmId);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -86,7 +89,14 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
   const cells = plan.kind === "cells" ? plan.cells : null;
   const missing = useMemo(
     // `net.version` fuerza reevaluar tras llenar la caché.
-    () => (cells ? cells.filter((k) => !cellCache.has(k)) : []),
+    // Una celda parcial (respuesta truncada) se vuelve a pedir al acercar (menos celdas).
+    () =>
+      cells
+        ? cells.filter((k) => {
+            const e = cellCache.get(k);
+            return !e || (e.partialAt > cells.length && e.partialAt > 1);
+          })
+        : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [cells, net.version],
   );
@@ -122,7 +132,17 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
           setNet((n) => ({ ...n, status: "error" }));
           return;
         }
-        const list = parseOverpass(await res.json());
+        const json: unknown = await res.json();
+        if (overpassRemarkError(json)) {
+          setNet((n) => ({ ...n, status: "busy" }));
+          if (attempt < BACKOFF_MS.length) {
+            retryTimer = setTimeout(() => void run(attempt + 1), BACKOFF_MS[attempt]);
+          }
+          return;
+        }
+        const list = parseOverpass(json);
+        const truncated = list.length >= OSM_RESULT_LIMIT;
+        const partialAt = truncated ? wanted.length : 0;
         const byCell = new Map<string, OsmPoi[]>();
         for (const p of list) {
           const k = cellOfPoint(p.lat, p.lng);
@@ -130,10 +150,10 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
           if (arr) arr.push(p);
           else byCell.set(k, [p]);
         }
-        for (const k of wanted) cellCache.set(k, byCell.get(k) ?? []);
+        for (const k of wanted) cellCache.set(k, { pois: byCell.get(k) ?? [], partialAt });
         setNet((n) => ({
           status: "done",
-          truncated: list.length >= OSM_RESULT_LIMIT,
+          truncated,
           version: n.version + 1,
         }));
         setFetchedKeys((n) => n + 1);
