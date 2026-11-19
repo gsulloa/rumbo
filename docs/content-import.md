@@ -9,7 +9,7 @@ en el orden lugares → guías → rutas. Por defecto es un **dry-run**: no escr
 1. Generar el contenido con ChatGPT usando la plantilla de [content-prompt.md](./content-prompt.md) y
    dejar los archivos en `content/places/<slug>/` (`place.json`, `guide.es.json`) y `content/routes/`.
 2. `pnpm test` valida todo `content/` (errores como `archivo › campo: mensaje`).
-3. Generar el audio con TTS ([tts.md](./tts.md)): `audio-long.mp3` y, opcional, `audio-short.mp3` en la
+3. Generar el audio con `pnpm tts:kokoro` ([tts.md](./tts.md)): `audio-long.mp3` y, opcional, `audio-short.mp3` en la
    carpeta del lugar. Declararlos en la guía: `"audio": { "long": "audio-long.mp3" }`.
 4. Revisar el plan: `pnpm content-import --email <yo>`.
 5. Escribir: `pnpm content-import --email <yo> --commit`.

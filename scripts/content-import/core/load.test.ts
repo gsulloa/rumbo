@@ -10,7 +10,11 @@ const SLUG = "plaza-redonda";
 /** Copia mínima: solo un lugar con su guía (sin rutas). */
 async function tempContent(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "rb3-load-"));
-  await cp(join("content", "places", SLUG), join(dir, "places", SLUG), { recursive: true });
+  // Sin MP3 ni sidecars: pueden existir localmente (están en .gitignore).
+  await cp(join("content", "places", SLUG), join(dir, "places", SLUG), {
+    recursive: true,
+    filter: (src) => !/\.(mp3|wav|tts\.json)$/i.test(src),
+  });
   return dir;
 }
 
@@ -29,7 +33,8 @@ describe("loadContent", () => {
     assert.equal(r.content.guides.length, 12);
     assert.equal(r.content.routes.length, 2);
     assert.equal(r.content.guideHashes.size, 12);
-    assert.equal(r.content.audio.length, 0);
+    // Las 12 guías declaran audio.long y audio.short (los MP3 no se commitean).
+    assert.equal(r.content.audio.length, 24);
   });
 
   it("latitud fuera de rango", async () => {

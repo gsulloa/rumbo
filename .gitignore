@@ -45,3 +45,4 @@ next-env.d.ts
 content/**/*.mp3
 content/**/*.wav
 content/**/*.tmp/
+content/**/*.tts.json
