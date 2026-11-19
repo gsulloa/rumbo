@@ -49,6 +49,7 @@ Decisiones ya tomadas para features futuras (todavía no instaladas):
 | `pnpm db:generate` | Genera migraciones SQL desde el schema |
 | `pnpm db:migrate` | Aplica migraciones |
 | `pnpm db:studio` | Drizzle Studio |
+| `pnpm content-import` | Importa `content/` (lugares, guías, rutas) a la DB y audios a Blob; dry-run salvo `--commit` (ver `docs/content-import.md`) |
 
 ## Pipeline de agentes
 
