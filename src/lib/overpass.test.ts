@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  OVERPASS_DEFAULT_URL,
+  OVERPASS_FALLBACK_URLS,
   TtlLruCache,
   bboxOfCells,
   buildOverpassQuery,
@@ -10,6 +12,7 @@ import {
   osmSlug,
   overpassRemarkError,
   parseOverpass,
+  parseOverpassEndpoints,
   safeHttpUrl,
   snapBbox,
   wikipediaUrl,
@@ -175,4 +178,19 @@ test("overpassRemarkError", () => {
     false,
   );
   assert.equal(overpassRemarkError(null), false);
+});
+
+test("parseOverpassEndpoints: default, lista, inválidos y duplicados", () => {
+  const defaults = [OVERPASS_DEFAULT_URL, ...OVERPASS_FALLBACK_URLS];
+  assert.deepEqual(parseOverpassEndpoints(undefined), defaults);
+  assert.deepEqual(parseOverpassEndpoints(""), defaults);
+  assert.deepEqual(
+    parseOverpassEndpoints(" https://a.example/api/interpreter , https://b.example/api/interpreter "),
+    ["https://a.example/api/interpreter", "https://b.example/api/interpreter"],
+  );
+  assert.deepEqual(
+    parseOverpassEndpoints("http://a.example/x,nope,https://a.example/x,https://a.example/x"),
+    ["https://a.example/x"],
+  );
+  assert.deepEqual(parseOverpassEndpoints("http://solo-http.example"), defaults);
 });

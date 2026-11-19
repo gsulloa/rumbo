@@ -3,6 +3,33 @@ import { PLACE_CATEGORIES, type PlaceCategory } from "./content/place-content.ts
 import type { Bbox } from "./map-types.ts";
 
 export const OVERPASS_DEFAULT_URL = "https://overpass-api.de/api/interpreter";
+// Espejos alternativos, en orden. CORS no verificado desde el entorno de desarrollo (ver #31):
+// kumi suele enviar `access-control-allow-origin: *`.
+export const OVERPASS_FALLBACK_URLS = [
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+] as const;
+
+/**
+ * Endpoints de Overpass en orden de preferencia. `raw` = NEXT_PUBLIC_OVERPASS_URL (una o varias
+ * URLs separadas por comas). Solo URLs https válidas, sin duplicados. Vacío/inválido → default
+ * más espejos. Si el usuario configura algo válido, manda su configuración.
+ */
+export function parseOverpassEndpoints(raw: string | undefined): string[] {
+  const out: string[] = [];
+  for (const part of (raw ?? "").split(",")) {
+    const v = part.trim();
+    if (!v) continue;
+    try {
+      if (new URL(v).protocol !== "https:") continue;
+    } catch {
+      continue;
+    }
+    if (!out.includes(v)) out.push(v);
+  }
+  return out.length > 0 ? out : [OVERPASS_DEFAULT_URL, ...OVERPASS_FALLBACK_URLS];
+}
+
 export const OSM_MIN_ZOOM = 15;
 export const OSM_GRID_DEG = 0.01;
 export const OSM_MAX_CELLS_PER_VIEW = 40;
