@@ -230,3 +230,13 @@ El contenido (lugares, audioguías y rutas) se escribe como JSON en `content/` y
 puros en `src/lib/content/` (`validateContentSet` valida el conjunto completo). El seed de Valencia vive en
 `content/`. Más detalle en [content-format.md](./content-format.md), [content-prompt.md](./content-prompt.md)
 y [tts.md](./tts.md).
+
+## Importación de contenido (RB-3)
+
+`pnpm content-import` (`scripts/content-import/`) es un CLI local, fuera de Next. Usa postgres.js (TCP,
+conexión directa) con `drizzle-orm/postgres-js` en vez de `neon-http`, para tener transacciones reales:
+cada recurso se escribe en una transacción y se puede verificar contra un Postgres en Docker. La
+validación es todo o nada (si algo es inválido o `stale`, no se escribe nada). Un lugar `osm` existente
+se adopta por su referencia OSM conservando su `id`. Los MP3 van a Vercel Blob con pathname inmutable
+(`audio/<guía>/<variante>-<sha8>.mp3`) y sha256 en `guide_audios` para no resubir. Nunca borra. Detalle
+en [content-import.md](./content-import.md).

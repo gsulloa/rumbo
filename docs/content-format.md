@@ -98,6 +98,11 @@ ruta que no contiene rutas) y sin ciclos (incluida la autorreferencia).
 - Ruta: upsert por slug y reemplazo de ítems.
 - **Nunca borra** lugares, guías, rutas ni visitas (archivo eliminado ≠ borrado).
 - Dry-run por defecto; `--commit` para escribir.
+- `adopt`: si el slug no existe pero `osm` coincide con un lugar importado desde OSM, se actualiza ese
+  lugar (conserva su `id`) y pasa a `curated`.
+- `stale`: una guía con `contentVersion` menor que la de la DB bloquea la importación (`--force` la permite).
+- `missing`: audio declarado sin archivo: aviso; el texto se importa igual.
+- Uso completo en [content-import.md](./content-import.md).
 
 ## Validar a mano
 
