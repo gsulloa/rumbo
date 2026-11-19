@@ -92,6 +92,17 @@ MapLibre GL JS (client component cargado dinámicamente solo en `/mapa` y `/ruta
 
 Vercel Blob, store público, subida offline (script o action admin) y reproducción directa por URL con `<audio>`. La DB guarda URL, duración, tamaño y tipo. Formato MP3/AAC mono ~64 kbps (~0,5 MB/min). Alternativa si se supera la cuota Hobby: Cloudflare R2 (10 GB gratis, egress sin coste). Verificar cuotas vigentes en <https://vercel.com/docs/vercel-blob/usage-and-pricing> antes de implementar.
 
+### Reproductor de audio (RB-7)
+
+- Lógica pura y tests en `src/lib/player.ts` / `player.test.ts`; UI en `src/components/audio/*` (`PlayerProvider`, `AudioGuidePlayer`, `MiniPlayer`).
+- Único `<audio>` de la app en `PlayerProvider`, montado dentro de `<main>` del layout `(app)`; sobrevive a la navegación. Ningún otro componente crea `<audio>`.
+- API `usePlayer()`: `load(track, { autoplay })` (llamar desde un gesto del usuario por iOS), `play/pause/toggle`, `seekBy/seekTo`, `setRate` (1×, 1,25×, 1,5×), `close` y `setQueueHandlers` (anterior/siguiente, para RB-9). `Track` es un tipo propio; RB-6/RB-9 mapean `guide_audios` → `Track` con `makeTrackId`.
+- Media Session: metadata, `play`, `pause`, `seekbackward/forward`, `seekto`, `previoustrack/nexttrack` (solo con cola) y `setPositionState`. En iOS la pantalla bloqueada muestra botones de pista o de ±salto, según haya handlers de cola.
+- Posición guardada en `localStorage` con clave `rumbo:player:position:<trackId>` (cada ≥ 5 s, al pausar, al cambiar/cerrar y en `pagehide`); se borra al terminar.
+- Sin `crossOrigin` en el `<audio>`: decisión pendiente de RB-10 (service worker).
+- El `MiniPlayer` queda fijo sobre la navegación inferior, se oculta si hay un `AudioGuidePlayer` montado y publica su altura en la variable CSS `--mini-player-height` (en `document.documentElement`; `0px` sin mini-player) para que vistas a pantalla completa, como el mapa, reserven espacio inferior con `var(--mini-player-height, 0px)`.
+- Página de prueba `/dev/audio` con fixtures de `public/fixtures/audio/` (`scripts/generate-audio-fixtures.sh`); activa fuera de producción o con `RUMBO_DEV_PAGES=1`.
+
 ### Contenido generado (IA y TTS)
 
 Fuera del runtime. Pipeline offline → JSON validado con zod en la importación + audios en Blob. Sin claves de IA en Vercel.

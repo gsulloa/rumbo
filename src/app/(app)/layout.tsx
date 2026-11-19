@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { MiniPlayer } from "@/components/audio/mini-player";
+import { PlayerProvider } from "@/components/audio/player-provider";
 import { NavLinks, NavList } from "@/components/app-shell/nav-links";
 import { UserMenu } from "@/components/app-shell/user-menu";
 import { UserMenuSkeleton } from "@/components/app-shell/user-menu-skeleton";
@@ -23,7 +25,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </Suspense>
           </nav>
         </aside>
-        <main className="flex-1 px-4 py-6 pb-24 md:px-8 md:pb-6">{children}</main>
+        <main className="flex-1 px-4 py-6 pb-24 md:px-8 md:pb-6">
+          <PlayerProvider>
+            {children}
+            <MiniPlayer />
+          </PlayerProvider>
+        </main>
       </div>
       <nav
         aria-label="Principal"
