@@ -145,6 +145,26 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 - **Centro por defecto:** Valencia (`39.4699, -0.3763`, zoom 14).
 - `/dev/mapa` solo existe fuera de producción (`VERCEL_ENV` distinto de `production`, o `NODE_ENV` sin Vercel).
 
+### Destino y datos externos: Nominatim (RB-14)
+
+- **Archivos:** lista curada en `src/lib/destinations.ts`; lógica pura en `src/lib/geocode.ts` y
+  `src/lib/serial-throttle.ts`; servidor en `src/server/geocode.ts`; endpoint
+  `GET /api/geocode?q=`; UI en `src/components/explore/destination-search.tsx`.
+- **Política de Nominatim respetada** (<https://operations.osmfoundation.org/policies/nominatim/>):
+  - `User-Agent: Rumbo/0.1 (+https://github.com/gsulloa/rumbo)` + `Referer`, sin email personal;
+  - throttle serial >= 1100 ms por instancia;
+  - búsqueda sólo al enviar, sin autocompletar;
+  - caché `"use cache"` + `cacheLife("weeks")` por consulta normalizada, más
+    `Cache-Control: private, max-age=86400` y memo en el cliente;
+  - lista curada primero;
+  - atribución visible en el panel.
+- **Límite conocido:** la caché del servidor y el throttle son por instancia de Vercel. Para uso
+  personal basta. Si hiciera falta, migrar a `"use cache: remote"` (Runtime Cache, cuota Hobby).
+- **Sesión:** el proxy redirige sin cookie y el handler llama `requireUser()` *fuera* de la función
+  cacheada. La caché nunca depende del usuario.
+- **Recientes:** `localStorage` con la clave `rumbo:recent-destinations:v1` (máx. 5, no es por
+  usuario).
+
 ## Límites de la capa gratuita
 
 | Límite | Regla de diseño |
