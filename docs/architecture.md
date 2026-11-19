@@ -96,6 +96,32 @@ Vercel Blob, store público, subida offline (script o action admin) y reproducci
 
 Fuera del runtime. Pipeline offline → JSON validado con zod en la importación + audios en Blob. Sin claves de IA en Vercel.
 
+## Planificador
+
+Lógica pura (sin DB ni UI) en `src/lib/`; RB-8, RB-13, RB-9 y RB-10 solo la importan.
+
+- `geo.ts`: haversine, minutos a pie y bounding boxes.
+- `route-tree.ts`: validación del grafo de rutas (`validateRouteGraph`, `canNest`) y aplanado
+  (`flattenRoute`, `flattenTrip`).
+- `duration.ts`: duración de una secuencia de paradas y de una ruta (visitas + caminata).
+- `trip-planner.ts`: `planTrip`, orden de lugares sueltos y bloques (rutas aplanadas).
+
+**Modelo de costo.** Caminata = haversine × factor de desvío (1,3) a 4,5 km/h, más los minutos de
+visita. Es asimétrico por bloques: la entrada es la primera parada y la salida la última; el orden
+interno de un bloque es fijo.
+
+**Algoritmo.** Vecino más cercano (desde `start` o el mejor de todos los inicios), luego 2-opt y
+or-opt de 1 ítem con costo completo hasta no mejorar. Con presupuesto, se quita el ítem de mayor
+ahorro (nunca los de `mustInclude`) y se re-optimiza. Es determinista: orden y desempates por `id`.
+
+**Árbol de rutas.** `validateRouteGraph` reporta `self-reference`, `cycle`, `too-deep`,
+`nested-parent` y `duplicate-item`; por defecto 1 nivel de anidamiento (`maxDepth`). El aplanado
+deduplica lugares (se queda la primera aparición) y devuelve el `path` de rutas de cada parada.
+
+**Límites.** No considera calles reales, desniveles, horarios de apertura ni transporte. Los
+caminos son abiertos (no vuelven al inicio). Los valores no se redondean (la UI redondea). El bbox
+no soporta el antimeridiano. Pensado para ≲ 50 ítems.
+
 ## Límites de la capa gratuita
 
 | Límite | Regla de diseño |
