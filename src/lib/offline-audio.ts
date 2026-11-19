@@ -132,3 +132,28 @@ export async function removeTripAudio(
   writeRegistry(withoutTrip(reg, tripId));
   return removed;
 }
+
+/** Nombre de la caché de HTML de páginas del SW (public/sw.js → PAGES_CACHE). */
+const OFFLINE_PAGES_CACHE = "rumbo-pages-v1";
+
+/**
+ * Borra todo dato de usuario guardado en el dispositivo (páginas, audios y registro de
+ * descargas). Se llama al cerrar sesión; funciona aunque el SW no esté registrado.
+ */
+export async function clearOfflineUserData(): Promise<void> {
+  try {
+    if (typeof caches !== "undefined") {
+      await Promise.all([
+        caches.delete(OFFLINE_PAGES_CACHE),
+        caches.delete(OFFLINE_AUDIO_CACHE),
+      ]);
+    }
+  } catch {
+    // best-effort: no bloquear el cierre de sesión.
+  }
+  try {
+    window.localStorage.removeItem(OFFLINE_REGISTRY_KEY);
+  } catch {
+    // ignorar
+  }
+}
