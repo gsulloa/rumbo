@@ -13,6 +13,7 @@ import {
   buildOverpassQuery,
   cellOfPoint,
   cellsForBbox,
+  fetchFailureAction,
   osmPoiKey,
   overpassRemarkError,
   parseOverpass,
@@ -34,6 +35,7 @@ type CellEntry = { pois: OsmPoi[]; partialAt: number };
 const cellCache = new TtlLruCache<CellEntry>(OSM_CACHE_MAX_CELLS, OSM_CACHE_TTL_MS);
 const DEBOUNCE_MS = 800;
 const BACKOFF_MS = [2000, 4000, 8000];
+const FETCH_TIMEOUT_MS = 20000;
 
 const EMPTY: OsmPoi[] = [];
 
@@ -68,7 +70,10 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
     errorKind: OsmPoisErrorKind;
   }>({ status: "done", truncated: false, version: 0, errorKind: null });
   const [retryNonce, setRetryNonce] = useState(0);
-  const retry = useCallback(() => setRetryNonce((n) => n + 1), []);
+  const retry = useCallback(() => {
+    endpointIdx = 0;
+    setRetryNonce((n) => n + 1);
+  }, []);
   const [fetchedKeys, setFetchedKeys] = useState(0);
 
   const west = view?.bbox[0];
@@ -130,14 +135,24 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
       return true;
     }
 
+    function failAll(errorKind: "network" | "http") {
+      endpointIdx = 0;
+      setNet((n) => ({ ...n, status: "error", errorKind }));
+    }
+
     async function run(attempt: number, hops: number) {
       setNet((n) => ({ ...n, status: "loading", errorKind: null }));
+      // Timeout por intento (compatible con Safari antiguo: sin AbortSignal.any).
+      const attemptController = new AbortController();
+      const onAbort = () => attemptController.abort();
+      controller.signal.addEventListener("abort", onAbort);
+      const timeoutId = setTimeout(() => attemptController.abort(), FETCH_TIMEOUT_MS);
       try {
         const url = OVERPASS_URLS[endpointIdx % OVERPASS_URLS.length];
         const res = await fetch(url, {
           method: "POST",
           body: new URLSearchParams({ data: buildOverpassQuery(bboxOfCells(wanted)) }),
-          signal: controller.signal,
+          signal: attemptController.signal,
         });
         if (res.status === 429 || res.status === 504) {
           setNet((n) => ({ ...n, status: "busy" }));
@@ -148,7 +163,7 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
         }
         if (!res.ok) {
           if (tryNext(attempt, hops)) return;
-          setNet((n) => ({ ...n, status: "error", errorKind: "http" }));
+          failAll("http");
           return;
         }
         const json: unknown = await res.json();
@@ -178,9 +193,12 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
         }));
         setFetchedKeys((n) => n + 1);
       } catch {
-        if (controller.signal.aborted) return;
+        if (fetchFailureAction(controller.signal.aborted) === "ignore") return;
         if (tryNext(attempt, hops)) return;
-        setNet((n) => ({ ...n, status: "error", errorKind: "network" }));
+        failAll("network");
+      } finally {
+        clearTimeout(timeoutId);
+        controller.signal.removeEventListener("abort", onAbort);
       }
     }
 

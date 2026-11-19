@@ -8,6 +8,7 @@ import {
   buildOverpassQuery,
   categoryOf,
   cellsForBbox,
+  fetchFailureAction,
   osmPlaceInputSchema,
   osmSlug,
   overpassRemarkError,
@@ -193,4 +194,9 @@ test("parseOverpassEndpoints: default, lista, inválidos y duplicados", () => {
     ["https://a.example/x"],
   );
   assert.deepEqual(parseOverpassEndpoints("http://solo-http.example"), defaults);
+});
+
+test("fetchFailureAction", () => {
+  assert.equal(fetchFailureAction(true), "ignore");
+  assert.equal(fetchFailureAction(false), "next-mirror");
 });

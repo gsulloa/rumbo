@@ -213,6 +213,14 @@ const overpassElementSchema = z.object({
 });
 
 /** Overpass responde 200 con `remark` ante timeouts/falta de memoria: resultado incompleto. */
+/**
+ * Decide qué hacer cuando un `fetch` a un espejo lanza. Una cancelación por cambio de
+ * vista (`viewAborted`) se ignora; cualquier otra (red, timeout) pasa al siguiente espejo.
+ */
+export function fetchFailureAction(viewAborted: boolean): "ignore" | "next-mirror" {
+  return viewAborted ? "ignore" : "next-mirror";
+}
+
 export function overpassRemarkError(json: unknown): boolean {
   if (typeof json !== "object" || json === null) return false;
   const remark = (json as { remark?: unknown }).remark;
