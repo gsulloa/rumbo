@@ -64,7 +64,7 @@ Categorías permitidas: `iglesia`, `museo`, `plaza`, `edificio-historico`, `mira
 | `script.short` | string | no | 80–250 palabras (objetivo 45–90 s) | `guides.script_short` |
 | `audio.long` / `audio.short` | literal | no | exactamente `"audio-long.mp3"` / `"audio-short.mp3"` | filas de `guide_audios` |
 | `contentVersion` | int | sí | ≥ 1 | `guides.content_version` |
-| `sources` | igual que lugar | sí | ≥ 1 | `guides.sources` (si RB-1 lo agrega) |
+| `sources` | igual que lugar | sí | ≥ 1 | `guides.sources` |
 | `metadata` | `{generatedBy, generatedAt}` | sí | `generatedAt` ISO 8601 con zona | solo en el JSON |
 
 `audio` apunta a archivos de la carpeta del lugar. URL, bytes, duración y sha256 los calcula RB-3.
@@ -87,7 +87,7 @@ ruta que no contiene rutas) y sin ciclos (incluida la autorreferencia).
 
 - Sube `contentVersion` (+1) cuando cambia `script` (lo que se oye) y regenera el audio.
 - Cambios solo de `body`, `summary` o fuentes pueden mantenerlo.
-- `contentHash` = sha256 (hex) del JSON canónico de la guía sin `audio` (claves ordenadas); detecta
+- `contentHash` = sha256 (hex) del JSON canónico de la guía sin `audio` (claves ordenadas; incluye por tanto `title`, `sources` y `metadata`); detecta
   cualquier cambio de texto.
 
 ## Qué hará RB-3 (contrato esperado)
