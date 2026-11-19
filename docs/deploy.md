@@ -57,14 +57,25 @@ O copia `.env.example` a `.env.local` y rellena las 4 variables a mano. Nunca co
 
 ## 7. Migraciones
 
-Esta versión no tiene migraciones (schema vacío; los usuarios viven en `neon_auth`). Cuando existan:
+Las migraciones están en `drizzle/` (8 tablas de dominio + trigger de anidamiento). Requiere Neon Auth habilitado (las FK apuntan a `neon_auth.user`).
+
+**Dev** (primera vez, cuando exista la base de Neon):
+
+1. `.env.local` con la rama de desarrollo.
+2. `pnpm db:migrate`.
+3. `psql "$DATABASE_URL_UNPOOLED" -c '\dt public.*'` debe listar 8 tablas.
+4. `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -v u1=<tu id> -v u2=<tu id u otro> -f scripts/db/verify-schema.sql` (hace `ROLLBACK`, no deja datos).
+
+**Producción:**
 
 1. `vercel env pull .env.local --environment=production`.
 2. Comprueba que el host de `DATABASE_URL_UNPOOLED` es la rama de producción.
 3. `pnpm db:migrate`.
 4. Borra o restaura `.env.local` si apunta a producción.
 
-Requiere Neon Auth habilitado (las FK apuntarán a `neon_auth.user`).
+Aplica la migración en producción **antes** de mergear RB-3, RB-6, RB-8, RB-12 o RB-13.
+
+Nunca ejecutes `scripts/db/local-neon-auth-stub.sql` contra Neon (solo para Postgres local).
 
 ## 8. Smoke test
 
