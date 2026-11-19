@@ -259,3 +259,13 @@ validación es todo o nada (si algo es inválido o `stale`, no se escribe nada).
 se adopta por su referencia OSM conservando su `id`. Los MP3 van a Vercel Blob con pathname inmutable
 (`audio/<guía>/<variante>-<sha8>.mp3`) y sha256 en `guide_audios` para no resubir. Nunca borra. Detalle
 en [content-import.md](./content-import.md).
+
+### Mis audioguías (RB-6)
+
+- La capa «Mis audioguías» pide los lugares con guía una sola vez (tope 500) al activarse, con una Server Action (`src/app/actions/guides.ts`); mover el mapa no genera requests.
+- El detalle de la hoja se pide al seleccionar un marcador (un request por toque), así `load()` del reproductor corre dentro del gesto.
+- `getPlaceDetail` (`src/server/guides.ts`) usa una sola consulta relacional de Drizzle; todo filtra por `user_id` (lugar, guías, visitas).
+- `/lugares` usa `db.batch` (lista + estadísticas agregadas) en un solo request a Neon; los filtros viven en `searchParams` (`q`, `guia`, `estado`). Tope de 500 filas, sin cursor.
+- «Cerca de mí» ordena en el cliente con haversine; la ubicación nunca sale del navegador.
+- La ficha `/lugares/[slug]` llama `notFound()` dentro de `<Suspense>`: se muestra la UI 404, pero por el streaming el código HTTP puede ser 200.
+- Las fotos usan `<img>` directo (solo URLs https), nunca `next/image`.
