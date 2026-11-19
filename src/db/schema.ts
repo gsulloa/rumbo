@@ -1,5 +1,322 @@
-// Placeholder del schema de dominio de Rumbo.
-// Las tablas (places, routes, audio guides, visits) llegan con la issue de orquestación del MVP.
-// Convención: cada tabla lleva `user_id uuid not null` → `neon_auth.user(id)` on delete cascade
-// (ver src/db/neon-auth.ts y docs/architecture.md#modelo-de-datos).
-export {};
+// Schema de dominio de Rumbo (8 tablas en `public`).
+//
+// Convenciones:
+// - Toda tabla raíz lleva `user_id uuid not null` → `neon_auth.user(id)` on delete cascade.
+//   Las tablas hijas (`guide_audios`, `route_items`, `trip_items`) heredan el dueño del padre.
+// - `neon_auth.user` NO se exporta desde aquí (ver src/db/neon-auth.ts): la gestiona Neon Auth.
+// - Los únicos `(route_id, position)` y `(trip_id, position)` y el trigger de anidamiento de
+//   rutas viven en `drizzle/0001_route_constraints.sql`. No declararlos aquí: Drizzle no
+//   soporta `deferrable` en `unique()`.
+import { relations, sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { neonAuthUser } from "./neon-auth";
+
+const id = () => uuid("id").primaryKey().defaultRandom();
+const userId = () =>
+  uuid("user_id")
+    .notNull()
+    .references(() => neonAuthUser.id, { onDelete: "cascade" });
+const timestamps = () => ({
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+/** [west, south, east, north] en grados WGS84. No cruza el antimeridiano. */
+export type Bbox = [west: number, south: number, east: number, north: number];
+export type PlaceSource = { title: string; url: string; license?: string; accessedAt?: string };
+export type PlacePhoto = { url: string; credit?: string; license?: string };
+export type OsmTags = Record<string, string>;
+
+export const placeOrigin = pgEnum("place_origin", ["curated", "osm"]);
+export const osmType = pgEnum("osm_type", ["node", "way", "relation"]);
+export const audioVariant = pgEnum("audio_variant", ["long", "short"]);
+export const visitStatus = pgEnum("visit_status", ["visited", "skipped"]);
+
+export const places = pgTable(
+  "places",
+  {
+    id: id(),
+    userId: userId(),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    summary: text("summary"),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    address: text("address"),
+    city: text("city"),
+    // ISO 3166-1 alfa-2, en mayúsculas.
+    country: text("country"),
+    categories: text("categories").array().notNull().default(sql`'{}'::text[]`),
+    sources: jsonb("sources").$type<PlaceSource[]>().notNull().default(sql`'[]'::jsonb`),
+    photos: jsonb("photos").$type<PlacePhoto[]>().notNull().default(sql`'[]'::jsonb`),
+    estimatedVisitMinutes: integer("estimated_visit_minutes").notNull().default(30),
+    origin: placeOrigin("origin").notNull().default("curated"),
+    osmType: osmType("osm_type"),
+    osmId: bigint("osm_id", { mode: "number" }),
+    osmTags: jsonb("osm_tags").$type<OsmTags>(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("places_user_slug_unique").on(t.userId, t.slug),
+    uniqueIndex("places_user_osm_unique")
+      .on(t.userId, t.osmType, t.osmId)
+      .where(sql`${t.osmId} is not null`),
+    index("places_user_lat_lng_idx").on(t.userId, t.lat, t.lng),
+    check("places_lat_range", sql`${t.lat} between -90 and 90`),
+    check("places_lng_range", sql`${t.lng} between -180 and 180`),
+    check("places_visit_minutes_range", sql`${t.estimatedVisitMinutes} between 1 and 600`),
+    check("places_slug_format", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+    check("places_osm_origin", sql`${t.origin} <> 'osm' or ${t.osmId} is not null`),
+    check("places_osm_pair", sql`(${t.osmType} is null) = (${t.osmId} is null)`),
+  ],
+);
+
+export const guides = pgTable(
+  "guides",
+  {
+    id: id(),
+    userId: userId(),
+    placeId: uuid("place_id")
+      .notNull()
+      .references(() => places.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    language: text("language").notNull().default("es"),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    body: text("body").notNull(),
+    scriptLong: text("script_long").notNull(),
+    scriptShort: text("script_short"),
+    sources: jsonb("sources").$type<PlaceSource[]>().notNull().default(sql`'[]'::jsonb`),
+    contentVersion: integer("content_version").notNull().default(1),
+    contentHash: text("content_hash").notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("guides_user_slug_unique").on(t.userId, t.slug),
+    unique("guides_place_language_unique").on(t.placeId, t.language),
+    index("guides_user_place_idx").on(t.userId, t.placeId),
+    check("guides_content_version_min", sql`${t.contentVersion} >= 1`),
+    check("guides_slug_format", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+  ],
+);
+
+export const guideAudios = pgTable(
+  "guide_audios",
+  {
+    id: id(),
+    guideId: uuid("guide_id")
+      .notNull()
+      .references(() => guides.id, { onDelete: "cascade" }),
+    variant: audioVariant("variant").notNull(),
+    url: text("url").notNull(),
+    durationSeconds: integer("duration_seconds").notNull(),
+    bytes: integer("bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    contentVersion: integer("content_version").notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("guide_audios_guide_variant_unique").on(t.guideId, t.variant),
+    check("guide_audios_content_version_min", sql`${t.contentVersion} >= 1`),
+  ],
+);
+
+export const routes = pgTable(
+  "routes",
+  {
+    id: id(),
+    userId: userId(),
+    slug: text("slug"),
+    name: text("name").notNull(),
+    description: text("description"),
+    walkingSpeedKmh: doublePrecision("walking_speed_kmh").notNull().default(4.5),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("routes_user_slug_unique")
+      .on(t.userId, t.slug)
+      .where(sql`${t.slug} is not null`),
+    index("routes_user_updated_idx").on(t.userId, t.updatedAt),
+    check("routes_slug_format", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+  ],
+);
+
+export const routeItems = pgTable(
+  "route_items",
+  {
+    id: id(),
+    routeId: uuid("route_id")
+      .notNull()
+      .references(() => routes.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    placeId: uuid("place_id").references(() => places.id, { onDelete: "restrict" }),
+    childRouteId: uuid("child_route_id").references(() => routes.id, { onDelete: "restrict" }),
+    ...timestamps(),
+  },
+  (t) => [
+    // (route_id, position) único DIFERIDO en drizzle/0001_route_constraints.sql
+    check("route_items_one_target", sql`num_nonnulls(${t.placeId}, ${t.childRouteId}) = 1`),
+    check("route_items_not_self", sql`${t.childRouteId} is distinct from ${t.routeId}`),
+    check("route_items_position_min", sql`${t.position} >= 0`),
+    unique("route_items_route_place_unique").on(t.routeId, t.placeId),
+    unique("route_items_route_child_unique").on(t.routeId, t.childRouteId),
+    index("route_items_child_route_idx").on(t.childRouteId),
+  ],
+);
+
+export const trips = pgTable(
+  "trips",
+  {
+    id: id(),
+    userId: userId(),
+    name: text("name").notNull(),
+    destinationName: text("destination_name").notNull(),
+    destinationLat: doublePrecision("destination_lat").notNull(),
+    destinationLng: doublePrecision("destination_lng").notNull(),
+    destinationBbox: jsonb("destination_bbox").$type<Bbox>(),
+    availableMinutes: integer("available_minutes").notNull().default(240),
+    startLat: doublePrecision("start_lat"),
+    startLng: doublePrecision("start_lng"),
+    walkingSpeedKmh: doublePrecision("walking_speed_kmh").notNull().default(4.5),
+    plannedTotalMinutes: integer("planned_total_minutes"),
+    currentPlaceId: uuid("current_place_id").references(() => places.id, {
+      onDelete: "set null",
+    }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("trips_user_updated_idx").on(t.userId, t.updatedAt),
+    check("trips_available_minutes_positive", sql`${t.availableMinutes} > 0`),
+    check("trips_destination_lat_range", sql`${t.destinationLat} between -90 and 90`),
+    check("trips_destination_lng_range", sql`${t.destinationLng} between -180 and 180`),
+    check("trips_start_lat_range", sql`${t.startLat} between -90 and 90`),
+    check("trips_start_lng_range", sql`${t.startLng} between -180 and 180`),
+  ],
+);
+
+export const tripItems = pgTable(
+  "trip_items",
+  {
+    id: id(),
+    tripId: uuid("trip_id")
+      .notNull()
+      .references(() => trips.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    placeId: uuid("place_id").references(() => places.id, { onDelete: "restrict" }),
+    routeId: uuid("route_id").references(() => routes.id, { onDelete: "restrict" }),
+    ...timestamps(),
+  },
+  (t) => [
+    // (trip_id, position) único DIFERIDO en drizzle/0001_route_constraints.sql
+    check("trip_items_one_target", sql`num_nonnulls(${t.placeId}, ${t.routeId}) = 1`),
+    check("trip_items_position_min", sql`${t.position} >= 0`),
+    unique("trip_items_trip_place_unique").on(t.tripId, t.placeId),
+    unique("trip_items_trip_route_unique").on(t.tripId, t.routeId),
+    index("trip_items_route_idx").on(t.routeId),
+  ],
+);
+
+export const visits = pgTable(
+  "visits",
+  {
+    id: id(),
+    userId: userId(),
+    placeId: uuid("place_id")
+      .notNull()
+      .references(() => places.id, { onDelete: "restrict" }),
+    tripId: uuid("trip_id").references(() => trips.id, { onDelete: "set null" }),
+    status: visitStatus("status").notNull().default("visited"),
+    visitedAt: timestamp("visited_at", { withTimezone: true }).notNull().defaultNow(),
+    notes: text("notes"),
+    ...timestamps(),
+  },
+  (t) => [index("visits_user_place_idx").on(t.userId, t.placeId)],
+);
+
+export const placesRelations = relations(places, ({ many }) => ({
+  guides: many(guides),
+  visits: many(visits),
+}));
+
+export const guidesRelations = relations(guides, ({ one, many }) => ({
+  place: one(places, { fields: [guides.placeId], references: [places.id] }),
+  audios: many(guideAudios),
+}));
+
+export const guideAudiosRelations = relations(guideAudios, ({ one }) => ({
+  guide: one(guides, { fields: [guideAudios.guideId], references: [guides.id] }),
+}));
+
+export const routesRelations = relations(routes, ({ many }) => ({
+  items: many(routeItems, { relationName: "route_items_route" }),
+  usedIn: many(routeItems, { relationName: "route_items_child" }),
+}));
+
+export const routeItemsRelations = relations(routeItems, ({ one }) => ({
+  route: one(routes, {
+    fields: [routeItems.routeId],
+    references: [routes.id],
+    relationName: "route_items_route",
+  }),
+  childRoute: one(routes, {
+    fields: [routeItems.childRouteId],
+    references: [routes.id],
+    relationName: "route_items_child",
+  }),
+  place: one(places, { fields: [routeItems.placeId], references: [places.id] }),
+}));
+
+export const tripsRelations = relations(trips, ({ one, many }) => ({
+  items: many(tripItems),
+  currentPlace: one(places, { fields: [trips.currentPlaceId], references: [places.id] }),
+  visits: many(visits),
+}));
+
+export const tripItemsRelations = relations(tripItems, ({ one }) => ({
+  trip: one(trips, { fields: [tripItems.tripId], references: [trips.id] }),
+  place: one(places, { fields: [tripItems.placeId], references: [places.id] }),
+  route: one(routes, { fields: [tripItems.routeId], references: [routes.id] }),
+}));
+
+export const visitsRelations = relations(visits, ({ one }) => ({
+  place: one(places, { fields: [visits.placeId], references: [places.id] }),
+  trip: one(trips, { fields: [visits.tripId], references: [trips.id] }),
+}));
+
+export type Place = typeof places.$inferSelect;
+export type NewPlace = typeof places.$inferInsert;
+export type Guide = typeof guides.$inferSelect;
+export type NewGuide = typeof guides.$inferInsert;
+export type GuideAudio = typeof guideAudios.$inferSelect;
+export type NewGuideAudio = typeof guideAudios.$inferInsert;
+export type Route = typeof routes.$inferSelect;
+export type NewRoute = typeof routes.$inferInsert;
+export type RouteItem = typeof routeItems.$inferSelect;
+export type NewRouteItem = typeof routeItems.$inferInsert;
+export type Trip = typeof trips.$inferSelect;
+export type NewTrip = typeof trips.$inferInsert;
+export type TripItem = typeof tripItems.$inferSelect;
+export type NewTripItem = typeof tripItems.$inferInsert;
+export type Visit = typeof visits.$inferSelect;
+export type NewVisit = typeof visits.$inferInsert;
+export type PlaceOrigin = (typeof placeOrigin.enumValues)[number];
+export type OsmType = (typeof osmType.enumValues)[number];
+export type AudioVariant = (typeof audioVariant.enumValues)[number];
+export type VisitStatus = (typeof visitStatus.enumValues)[number];
