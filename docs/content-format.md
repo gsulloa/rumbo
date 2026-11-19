@@ -1,0 +1,105 @@
+# Formato de contenido (RB-2)
+
+Contrato del contenido que se genera fuera de la app (texto con ChatGPT, audio con TTS local) y que
+importa el CLI de RB-3. Los schemas viven en `src/lib/content/` (zod puro, sin DB ni Node).
+
+## Estructura de carpetas
+
+```text
+content/
+  places/<slug>/place.json        # lugar (obligatorio)
+  places/<slug>/guide.es.json     # audioguía en español (opcional)
+  places/<slug>/audio-long.mp3    # no se commitea (.gitignore)
+  places/<slug>/audio-short.mp3   # no se commitea (.gitignore)
+  routes/<slug>.json              # ruta
+```
+
+Los objetos son **estrictos**: una clave desconocida es un error (atrapa typos como
+`estimatedVisitMinute`). Todos los archivos llevan `"schemaVersion": 1`.
+
+## Reglas generales
+
+- `slug`: kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`, máx. 80). **Nunca se renombra**: es el ID estable;
+  RB-3 hace upsert por slug, y renombrar crea otro lugar y deja huérfanas visitas y rutas.
+- Slug de guía por convención `<placeSlug>-es` (p. ej. `catedral-de-valencia-es`). Debe ser único y solo
+  puede haber una guía por `(placeSlug, language)`.
+- Coordenadas WGS84 en grados decimales (`lat` primero, 6 decimales). `0,0` está prohibido.
+- `osm` sirve para enlazar con un lugar ya agregado desde «Explorar todo».
+- Carpeta y slug deben coincidir (`places/<slug>/place.json`, `routes/<slug>.json`, y el `placeSlug` de
+  la guía con su carpeta).
+
+## Lugar (`place.json`)
+
+| Campo | Tipo | Obligatorio | Regla | Columna RB-1 |
+|---|---|---|---|---|
+| `schemaVersion` | `1` | sí | literal | — |
+| `slug` | string | sí | kebab-case | `places.slug` |
+| `name` | string | sí | 1–120 | `places.name` |
+| `summary` | string | sí | 1–200 | `places.summary` |
+| `location.lat` / `location.lng` | number | sí | lat −90..90, lng −180..180, no `0,0` | `places.lat` / `places.lng` |
+| `address` | string | no | 1–200 | `places.address` |
+| `city` | string | sí | 1–80 | `places.city` |
+| `country` | string | sí | ISO 3166-1 alfa-2 en mayúsculas | `places.country` |
+| `categories` | string[] | sí | ≥ 1, sin repetidos, lista cerrada | `places.categories` |
+| `estimatedVisitMinutes` | int | sí | 5–240 (la DB admite 1–600) | `places.estimated_visit_minutes` |
+| `photos` | `{url, credit, license}[]` | no | `url` https | `places.photos` |
+| `sources` | `{title, url, accessedAt, license?}[]` | sí | ≥ 1, `url` https, `accessedAt` AAAA-MM-DD | `places.sources` |
+| `osm` | `{type, id}` | no | `type` node/way/relation, `id` entero > 0 | `places.osm_type` / `places.osm_id` |
+
+Categorías permitidas: `iglesia`, `museo`, `plaza`, `edificio-historico`, `mirador`, `parque`,
+`mercado`, `monumento`, `barrio`, `puerta-muralla`, `puente`, `sinagoga`, `mezquita`.
+
+## Audioguía (`guide.es.json`)
+
+| Campo | Tipo | Obligatorio | Regla | Columna RB-1 |
+|---|---|---|---|---|
+| `schemaVersion` | `1` | sí | literal | — |
+| `slug` | string | sí | kebab-case, único | `guides.slug` |
+| `placeSlug` | string | sí | debe existir un lugar con ese slug | `guides.place_id` (RB-3 resuelve) |
+| `language` | `"es"` | sí | literal | `guides.language` |
+| `title` | string | sí | 1–120 | `guides.title` |
+| `summary` | string | sí | 1–280 | `guides.summary` |
+| `body` | string | sí | 200–8000 caracteres, markdown simple | `guides.body` |
+| `script.long` | string | sí | 250–700 palabras (objetivo 300–550) | `guides.script_long` |
+| `script.short` | string | no | 80–250 palabras (objetivo 45–90 s) | `guides.script_short` |
+| `audio.long` / `audio.short` | literal | no | exactamente `"audio-long.mp3"` / `"audio-short.mp3"` | filas de `guide_audios` |
+| `contentVersion` | int | sí | ≥ 1 | `guides.content_version` |
+| `sources` | igual que lugar | sí | ≥ 1 | `guides.sources` |
+| `metadata` | `{generatedBy, generatedAt}` | sí | `generatedAt` ISO 8601 con zona | solo en el JSON |
+
+`audio` apunta a archivos de la carpeta del lugar. URL, bytes, duración y sha256 los calcula RB-3.
+
+## Ruta (`routes/<slug>.json`)
+
+| Campo | Tipo | Obligatorio | Regla | Columna RB-1 |
+|---|---|---|---|---|
+| `schemaVersion` | `1` | sí | literal | — |
+| `slug` | string | sí | kebab-case | `routes.slug` |
+| `name` | string | sí | 1–120 | `routes.name` |
+| `description` | string | no | 1–500 | `routes.description` |
+| `items` | array | sí | ≥ 1 ítem | `route_items` |
+
+Cada ítem es `{ "place": "<slug>" }` o `{ "route": "<slug>" }` (exactamente uno). El orden del array es
+`position`. Reglas: sin ítems duplicados, **un solo nivel de anidamiento** (un ítem `route` apunta a una
+ruta que no contiene rutas) y sin ciclos (incluida la autorreferencia).
+
+## Versionado
+
+- Sube `contentVersion` (+1) cuando cambia `script` (lo que se oye) y regenera el audio.
+- Cambios solo de `body`, `summary` o fuentes pueden mantenerlo.
+- `contentHash` = sha256 (hex) del JSON canónico de la guía sin `audio` (claves ordenadas; incluye por tanto `title`, `sources` y `metadata`); detecta
+  cualquier cambio de texto.
+
+## Qué hará RB-3 (contrato esperado)
+
+- Lugar nuevo: insert. Lugar existente (mismo slug): update de campos, `id` intacto.
+- Guía con `contentHash` distinto: update de texto.
+- `contentVersion` mayor y MP3 presentes: sube audio y reemplaza `guide_audios`.
+- Ruta: upsert por slug y reemplazo de ítems.
+- **Nunca borra** lugares, guías, rutas ni visitas (archivo eliminado ≠ borrado).
+- Dry-run por defecto; `--commit` para escribir.
+
+## Validar a mano
+
+Deja los archivos en `content/` y corre `pnpm test`: el test del seed valida todo `content/` y los
+errores salen como `archivo › campo: mensaje`.

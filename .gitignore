@@ -40,3 +40,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# content audio (generated locally, uploaded by the importer)
+content/**/*.mp3
+content/**/*.wav
+content/**/*.tmp/

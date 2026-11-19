@@ -191,3 +191,10 @@ Un solo nivel. El trigger `route_items_nesting` rechaza con códigos propios: `R
 
 ### OSM
 `origin = 'osm'` exige `osm_id`; `osm_type` y `osm_id` van juntos. Un lugar `curated` puede conservar `osm_type`/`osm_id` (adopción de RB-3). Único parcial `(user_id, osm_type, osm_id)`.
+
+## Formato de contenido (RB-2)
+
+El contenido (lugares, audioguías y rutas) se escribe como JSON en `content/` y se valida con schemas zod
+puros en `src/lib/content/` (`validateContentSet` valida el conjunto completo). El seed de Valencia vive en
+`content/`. Más detalle en [content-format.md](./content-format.md), [content-prompt.md](./content-prompt.md)
+y [tts.md](./tts.md).
