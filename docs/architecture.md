@@ -1,0 +1,122 @@
+# Arquitectura de Rumbo
+
+## Producto
+
+- **Biblioteca de lugares:** lugares guardados con coordenadas, notas y etiquetas.
+- **Planificación de rutas:** secuencias ordenadas de lugares sobre el mapa.
+- **Audioguías pregeneradas:** cada lugar o tramo puede tener un audio que se reproduce al recorrer la ruta.
+- **Seguimiento con geolocalización:** recorrer una ruta con la ubicación del dispositivo y registrar visitas.
+- **Importación JSON:** lugares, rutas y guiones de audioguía se cargan desde archivos JSON.
+- **Login con Google** y aislamiento por usuario: cada usuario ve solo lo suyo.
+
+IA y TTS quedan fuera del runtime: el contenido se genera offline y se importa (JSON + audios). Objetivo de coste cero. Inicialmente un solo usuario.
+
+## Stack
+
+- **Base:** Next.js 16 (App Router, `src/`, TypeScript, Turbopack), React 19, Node 24.x, pnpm 10.
+- **UI:** Tailwind CSS 4 y shadcn/ui (`button`, `card`, `sonner`, `toggle`, `toggle-group`).
+- **Base de datos:** Neon Postgres (Marketplace de Vercel), Drizzle ORM, drizzle-kit y `@neondatabase/serverless` con el driver HTTP. Validaciones con `zod`.
+- **Auth:** Neon Auth (Better Auth gestionado) con Google vía `@neon/auth` (0.8.x). Los usuarios quedan en el schema `neon_auth` de la misma base (`neon_auth.user`); la app no crea tablas de auth.
+- **Deploy:** Vercel Hobby (el repo personal se puede conectar; Hobby no permite repos de organizaciones).
+
+El cliente Drizzle (`src/db/index.ts`) es perezoso: `getDb()` falla con un mensaje claro solo si se usa sin `DATABASE_URL`, así `next build` pasa sin la base provisionada.
+
+## Región de Vercel y Neon
+
+`vercel.json` fija `regions` para las funciones. **Debe coincidir con la región de Neon**:
+
+El usuario usa la app desde Europa: el proyecto de Neon debe crearse en `aws-eu-central-1` (Frankfurt) y las funciones de Vercel corren en `fra1`.
+
+| Neon | Vercel (`regions`) |
+|---|---|
+| `aws-eu-central-1` (Frankfurt) | `fra1` (valor actual) |
+| `aws-sa-east-1` | `gru1` |
+| `aws-us-east-1` | `iad1` |
+
+Neon Auth solo funciona en regiones AWS y con front y back en el mismo dominio (sin dominios cruzados).
+
+## Autenticación
+
+Archivos: `src/server/neon-auth.ts` (instancia perezosa), `src/server/auth.ts` (`requireUser()`, `getCurrentUser()`), `src/proxy.ts`, `src/app/api/auth/[...path]/route.ts`, `src/app/auth/sign-in`, `src/app/actions/auth.ts`.
+
+- **Variables:** `NEON_AUTH_BASE_URL` (Auth URL de la consola de Neon) y `NEON_AUTH_COOKIE_SECRET` (mínimo 32 caracteres, `openssl rand -base64 32`).
+- **Flujo OAuth:** el botón "Continuar con Google" (client) crea el `authClient` al hacer clic y llama `signIn.social({ provider: "google", callbackURL })` -> POST `/api/auth/sign-in/social` (nuestro route handler) -> Google -> Neon Auth -> vuelve a `/mapa?neon_auth_session_verifier=...` -> el proxy intercambia el verifier por la cookie de sesión y redirige a la URL limpia. Por eso `callbackURL` debe estar cubierta por el matcher del proxy.
+- **Rutas públicas:** login (`/auth/sign-in`), vistas `/auth/*` de Neon y `/api/auth/*`. Todo lo demás lo protege el proxy (sin cookie de sesión redirige al login sin llamada de red). Los assets de la PWA (`/manifest.webmanifest`, `/icons/*`, `/apple-icon*`, `/icon.svg`) están excluidos del matcher del proxy, así que no lo invocan.
+- **`requireUser()`** es la única fuente de `userId` para `src/server/*`; no recibe argumentos y redirige al login sin sesión.
+- **Build sin env:** `getAuth()` es perezoso (no lee `process.env` al importar), así `pnpm build` pasa sin variables. Route handler y proxy lo evalúan por request.
+- **Cookie de sesión en caché:** el proxy la valida localmente (JWT, TTL 5 min, sin red); solo cada ~5 min hay una llamada a Neon Auth para re-emitirla. El proxy reenvía las cookies refrescadas en los headers del request para que el Server Component no vaya upstream ni intente setear cookies durante el render.
+- **Google:** desarrollo con las credenciales compartidas de Neon; producción con credenciales OAuth propias (guía en [`docs/deploy.md`](deploy.md)).
+
+## Aislamiento por usuario y RLS
+
+- **Regla:** `userId` solo sale de `requireUser()` (nunca del cliente). Toda query de `src/server/*` filtra por `user_id`; los joins con lugares, rutas y audios también; updates y deletes llevan la propiedad en el `WHERE`; las referencias cruzadas (lugar, ruta, audio) se validan en la misma sentencia contra el mismo usuario.
+- **Revisión rápida:** `grep -n "user_id\|userId" src/server/*.ts`.
+- **Decisión RLS: no se activa.** La app usa un único rol (dueño de las tablas) por el driver HTTP `neon-http`: el dueño se salta RLS salvo con `FORCE ROW LEVEL SECURITY`, y el driver no tiene transacciones interactivas para hacer `set_config('app.user_id', …)` por request. La alternativa de Neon (RLS con JWT: rol `authenticated` + JWT de Neon Auth en cada conexión) obliga a reescribir la capa de datos y, si falla, deja la app sin datos en producción. La defensa es la capa única `src/server/*` + `requireUser()` + ownership en SQL + la auditoría. Revisar si se migra a un driver con transacciones o al Data API de Neon.
+
+## cacheComponents y datos por usuario
+
+Se mantiene `cacheComponents: true` (con `partialPrefetching`): el shell (layout, navegación, placeholders, login) se prerenderiza como estático y sale de la CDN sin gastar CPU de Vercel ni despertar Neon; lo dinámico por usuario se lee en request time dentro de `<Suspense>`. Reglas:
+
+- Toda lectura de sesión (`requireUser()`, `getCurrentUser()`) y de datos por usuario ocurre en componentes dentro de un `<Suspense>`, o en Server Actions / Route Handlers. Nunca en el nivel superior de un layout ni fuera de `<Suspense>`. `readCurrentUser` llama `await connection()` para diferir al request time.
+- **Prohibido** `"use cache"` / `"use cache: remote"` en funciones que devuelvan datos de usuario o lean la sesión. React `cache()` (memo por request) sí está permitido.
+- **Prohibido** `export const dynamic`, `revalidate`, `fetchCache` y `runtime` en segmentos (incompatibles con `cacheComponents`).
+- Nada de `new Date()`/`Date.now()`/`Math.random()` en código prerenderizado; si hace falta, dentro de `<Suspense>` tras `await connection()`.
+
+## Cabeceras de seguridad
+
+`next.config.ts` → `headers()` las aplica a todas las rutas:
+
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`.
+- `X-Frame-Options: DENY` y `Content-Security-Policy: frame-ancestors 'none'`: anti-clickjacking.
+- `Permissions-Policy` restrictiva (sin cámara, micrófono, pagos, USB ni topics); `geolocation=(self)` porque el seguimiento de rutas usará la ubicación del propio origen.
+- **HSTS** lo envía Vercel (`max-age=63072000; includeSubDomains; preload`); no se duplica.
+- **Sin CSP completa:** Next usa scripts inline (payload RSC, hidratación) y haría falta un nonce por request vía proxy, lo que fuerza render dinámico y rompe el shell estático de `cacheComponents`. Queda como seguimiento. Si se implementa, incluir `manifest-src 'self'` (y `worker-src 'self'` si algún día hay service worker). Si se implementa, incluir además `worker-src 'self' blob:` (MapLibre usa web workers), `connect-src https://tiles.openfreemap.org` y `media-src` del dominio de Vercel Blob.
+- **Neon Auth no se ve afectado:** usa una ventana emergente solo si la app corre dentro de un iframe; con `DENY` siempre redirige a página completa. Por eso no se pone `Cross-Origin-Opener-Policy`.
+- Las Server Actions ya validan `Origin` (protección CSRF integrada de Next).
+
+## PWA
+
+- **Archivos:** `src/app/manifest.ts` (`/manifest.webmanifest`), `src/app/icon.svg` (favicon), `public/icons/icon.svg` y `icon-maskable.svg` (manifest), `src/app/apple-icon.tsx` (PNG 180×180 generado en build con `next/og`), `viewport`/`appleWebApp` en `layout.tsx`.
+- **Íconos:** glifo `route` de lucide en blanco sobre `#0F766E`; el maskable deja el glifo dentro de la zona segura del 80 %. Sin Playwright ni sharp. Si alguna plataforma exige PNG 192/512, se agregan en una issue aparte.
+- **Sin service worker** por ahora. El modo offline (cachear rutas y audios para recorrerlas sin red) es una decisión de una issue futura.
+- **Proxy:** los assets de la PWA están fuera del matcher; un redirect al login haría fallar la instalación en silencio.
+- **Theme color:** sigue `prefers-color-scheme` (`#F8FAFC` / `#0F172A`).
+
+## Decisiones planificadas (no implementadas)
+
+### Mapas
+
+MapLibre GL JS (client component cargado dinámicamente solo en `/mapa` y `/rutas`), estilo `https://tiles.openfreemap.org/styles/liberty`, sin API key, atribución © OpenStreetMap contributors / OpenFreeMap visible. Coordenadas `lat`/`lng` `double precision` WGS84; `[lng, lat]` en GeoJSON. Sin PostGIS de inicio (el volumen personal permite filtrar por bounding box con índices simples).
+
+### Audio
+
+Vercel Blob, store público, subida offline (script o action admin) y reproducción directa por URL con `<audio>`. La DB guarda URL, duración, tamaño y tipo. Formato MP3/AAC mono ~64 kbps (~0,5 MB/min). Alternativa si se supera la cuota Hobby: Cloudflare R2 (10 GB gratis, egress sin coste). Verificar cuotas vigentes en <https://vercel.com/docs/vercel-blob/usage-and-pricing> antes de implementar.
+
+### Contenido generado (IA y TTS)
+
+Fuera del runtime. Pipeline offline → JSON validado con zod en la importación + audios en Blob. Sin claves de IA en Vercel.
+
+## Límites de la capa gratuita
+
+| Límite | Regla de diseño |
+|---|---|
+| Neon: 100 CU-h/mes, scale-to-zero a los 5 min | Nada de polling, keep-alive ni crons que despierten la DB. Datos con Server Components y Server Actions, una sola consulta agregada por pantalla. El seguimiento de ruta corre en el cliente y escribe solo eventos discretos (p. ej. "visitado"), nunca la posición en bucle. |
+| Neon: 1 GB de almacenamiento | Sin audios, imágenes ni blobs en la DB (van a Vercel Blob). Solo índices necesarios (`(user_id, …)`). |
+| Neon Auth: solo regiones AWS, front y back en el mismo dominio | Funciones de Vercel en la región más cercana a Neon (`vercel.json` → `regions`). Sin dominios cruzados. |
+| Vercel: 4 h de CPU activa y 1M invocaciones al mes | Sin fetch del cliente en bucle. Agregaciones en SQL, no en JS. Listados paginados (limit/cursor). |
+| Vercel: cron como máximo 1 vez al día | Sin crons; todo se calcula al leer. |
+| Vercel: 5K optimizaciones de imagen al mes | No usar `next/image` con imágenes remotas. Iconos SVG (lucide). |
+| Vercel Blob (Hobby): almacenamiento y transferencia mensuales limitados | Audio comprimido (MP3/AAC mono ~64 kbps), subido una vez y servido directo desde su URL pública; sin re-procesar ni proxyar audio por funciones. |
+| OpenFreeMap: gratis, sin key, uso razonable | Tiles cargados por MapLibre en el cliente; sin pre-descarga masiva ni proxy de tiles. |
+| Vercel: logs de runtime de 1 h, 100 deploys al día | Errores con mensajes claros en la UI. No empujar commits en bucle. |
+| Hobby: uso no comercial | App personal, sin pagos ni anuncios. |
+
+## Modelo de datos
+
+Aún no hay tablas propias: los usuarios viven en `neon_auth.user` (gestionado por Neon Auth). `src/db/schema.ts` es un placeholder y no hay migraciones. `src/db/neon-auth.ts` declara `neon_auth.user` fuera de `schema.ts` para que drizzle-kit no la migre.
+
+### Convenciones comunes
+- `id uuid` (`gen_random_uuid()`).
+- `user_id uuid not null` → `neon_auth.user(id)` `on delete cascade`.
+- `created_at` / `updated_at` `timestamptz`.
+- Coordenadas `lat` / `lng` `double precision` en grados decimales WGS84 (`[lng, lat]` en GeoJSON y MapLibre).
