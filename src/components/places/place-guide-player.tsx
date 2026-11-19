@@ -1,10 +1,11 @@
 "use client";
 
-import { Headphones } from "lucide-react";
+import { CircleCheck, Headphones } from "lucide-react";
 import { AudioGuidePlayer } from "@/components/audio/audio-guide-player";
 import { usePlayer } from "@/components/audio/player-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { useAudioCached } from "@/components/offline/use-audio-cached";
 import { formatAudioMinutes, guideTrack } from "@/lib/guide-track";
 import type { AudioVariant } from "@/lib/player";
 import type { GuideAudioInfo } from "@/server/guides";
@@ -28,6 +29,9 @@ export function PlaceGuidePlayer({
   const isThisGuide = track?.id.startsWith(`${guideId}:`) ?? false;
   const long = audios.find((a) => a.variant === "long");
   const short = audios.find((a) => a.variant === "short");
+  const cachedOffline = useAudioCached(
+    [long?.url, short?.url].filter((u): u is string => Boolean(u)),
+  );
 
   if (!long && !short) {
     return (
@@ -73,6 +77,12 @@ export function PlaceGuidePlayer({
           </Button>
         ) : null}
       </div>
+      {cachedOffline ? (
+        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          <CircleCheck className="size-3.5" aria-hidden />
+          Disponible sin conexión
+        </p>
+      ) : null}
       {isThisGuide ? <AudioGuidePlayer /> : null}
     </div>
   );

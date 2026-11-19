@@ -41,7 +41,7 @@ Archivos: `src/server/neon-auth.ts` (instancia perezosa), `src/server/auth.ts` (
 
 - **Variables:** `NEON_AUTH_BASE_URL` (Auth URL de la consola de Neon) y `NEON_AUTH_COOKIE_SECRET` (mínimo 32 caracteres, `openssl rand -base64 32`).
 - **Flujo OAuth:** el botón "Continuar con Google" (client) crea el `authClient` al hacer clic y llama `signIn.social({ provider: "google", callbackURL })` -> POST `/api/auth/sign-in/social` (nuestro route handler) -> Google -> Neon Auth -> vuelve a `/mapa?neon_auth_session_verifier=...` -> el proxy intercambia el verifier por la cookie de sesión y redirige a la URL limpia. Por eso `callbackURL` debe estar cubierta por el matcher del proxy.
-- **Rutas públicas:** login (`/auth/sign-in`), vistas `/auth/*` de Neon y `/api/auth/*`. Todo lo demás lo protege el proxy (sin cookie de sesión redirige al login sin llamada de red). Los assets de la PWA (`/manifest.webmanifest`, `/icons/*`, `/apple-icon*`, `/icon.svg`) están excluidos del matcher del proxy, así que no lo invocan.
+- **Rutas públicas:** login (`/auth/sign-in`), vistas `/auth/*` de Neon y `/api/auth/*`. Todo lo demás lo protege el proxy (sin cookie de sesión redirige al login sin llamada de red). Los assets de la PWA (`/manifest.webmanifest`, `/icons/*`, `/apple-icon*`, `/icon.svg`) están excluidos del matcher del proxy, así que no lo invocan. También `/sw.js` y `/offline` (el navegador pide el service worker sin sesión y `/offline` se precachea en `install`).
 - **`requireUser()`** es la única fuente de `userId` para `src/server/*`; no recibe argumentos y redirige al login sin sesión.
 - **Build sin env:** `getAuth()` es perezoso (no lee `process.env` al importar), así `pnpm build` pasa sin variables. Route handler y proxy lo evalúan por request.
 - **Cookie de sesión en caché:** el proxy la valida localmente (JWT, TTL 5 min, sin red); solo cada ~5 min hay una llamada a Neon Auth para re-emitirla. El proxy reenvía las cookies refrescadas en los headers del request para que el Server Component no vaya upstream ni intente setear cookies durante el render.
@@ -70,7 +70,7 @@ Se mantiene `cacheComponents: true` (con `partialPrefetching`): el shell (layout
 - `X-Frame-Options: DENY` y `Content-Security-Policy: frame-ancestors 'none'`: anti-clickjacking.
 - `Permissions-Policy` restrictiva (sin cámara, micrófono, pagos, USB ni topics); `geolocation=(self)` porque el seguimiento de rutas usará la ubicación del propio origen.
 - **HSTS** lo envía Vercel (`max-age=63072000; includeSubDomains; preload`); no se duplica.
-- **Sin CSP completa:** Next usa scripts inline (payload RSC, hidratación) y haría falta un nonce por request vía proxy, lo que fuerza render dinámico y rompe el shell estático de `cacheComponents`. Queda como seguimiento. Si se implementa, incluir `manifest-src 'self'` (y `worker-src 'self'` si algún día hay service worker). Si se implementa, incluir además `worker-src 'self' blob:` (MapLibre usa web workers), `connect-src https://tiles.openfreemap.org https://overpass-api.de` (y el espejo de Overpass si se configura) y `media-src` del dominio de Vercel Blob.
+- **Sin CSP completa:** Next usa scripts inline (payload RSC, hidratación) y haría falta un nonce por request vía proxy, lo que fuerza render dinámico y rompe el shell estático de `cacheComponents`. Queda como seguimiento. Si se implementa, incluir `manifest-src 'self'` Si se implementa, incluir además `worker-src 'self' blob:` (service worker de RB-10 y workers de MapLibre), `connect-src https://tiles.openfreemap.org https://overpass-api.de https://*.public.blob.vercel-storage.com` (y el espejo de Overpass si se configura; la descarga offline hace `fetch` a Vercel Blob) y `media-src` del dominio de Vercel Blob.
 - **Neon Auth no se ve afectado:** usa una ventana emergente solo si la app corre dentro de un iframe; con `DENY` siempre redirige a página completa. Por eso no se pone `Cross-Origin-Opener-Policy`.
 - Las Server Actions ya validan `Origin` (protección CSRF integrada de Next).
 
@@ -78,7 +78,7 @@ Se mantiene `cacheComponents: true` (con `partialPrefetching`): el shell (layout
 
 - **Archivos:** `src/app/manifest.ts` (`/manifest.webmanifest`), `src/app/icon.svg` (favicon), `public/icons/icon.svg` y `icon-maskable.svg` (manifest), `src/app/apple-icon.tsx` (PNG 180×180 generado en build con `next/og`), `viewport`/`appleWebApp` en `layout.tsx`.
 - **Íconos:** glifo `route` de lucide en blanco sobre `#0F766E`; el maskable deja el glifo dentro de la zona segura del 80 %. Sin Playwright ni sharp. Si alguna plataforma exige PNG 192/512, se agregan en una issue aparte.
-- **Sin service worker** por ahora. El modo offline (cachear rutas y audios para recorrerlas sin red) es una decisión de una issue futura.
+- Service worker propio en `public/sw.js`; ver Offline (RB-10).
 - **Proxy:** los assets de la PWA están fuera del matcher; un redirect al login haría fallar la instalación en silencio.
 - **Theme color:** sigue `prefers-color-scheme` (`#F8FAFC` / `#0F172A`).
 
@@ -99,7 +99,7 @@ Vercel Blob, store público, subida offline (script o action admin) y reproducci
 - API `usePlayer()`: `load(track, { autoplay })` (llamar desde un gesto del usuario por iOS), `play/pause/toggle`, `seekBy/seekTo`, `setRate` (1×, 1,25×, 1,5×), `close` y `setQueueHandlers` (anterior/siguiente, para RB-9). `Track` es un tipo propio; RB-6/RB-9 mapean `guide_audios` → `Track` con `makeTrackId`.
 - Media Session: metadata, `play`, `pause`, `seekbackward/forward`, `seekto`, `previoustrack/nexttrack` (solo con cola) y `setPositionState`. En iOS la pantalla bloqueada muestra botones de pista o de ±salto, según haya handlers de cola.
 - Posición guardada en `localStorage` con clave `rumbo:player:position:<trackId>` (cada ≥ 5 s, al pausar, al cambiar/cerrar y en `pagehide`); se borra al terminar.
-- Sin `crossOrigin` en el `<audio>`: decisión pendiente de RB-10 (service worker).
+- Sin `crossOrigin` en el `<audio>` (RB-10 lo confirmó: el SW responde a requests `no-cors`).
 - El `MiniPlayer` queda fijo sobre la navegación inferior, se oculta si hay un `AudioGuidePlayer` montado y publica su altura en la variable CSS `--mini-player-height` (en `document.documentElement`; `0px` sin mini-player) para que vistas a pantalla completa, como el mapa, reserven espacio inferior con `var(--mini-player-height, 0px)`.
 - Página de prueba `/dev/audio` con fixtures de `public/fixtures/audio/` (`scripts/generate-audio-fixtures.sh`); activa fuera de producción o con `RUMBO_DEV_PAGES=1`.
 
@@ -287,3 +287,23 @@ en [content-import.md](./content-import.md).
 - «Cerca de mí» ordena en el cliente con haversine; la ubicación nunca sale del navegador.
 - La ficha `/lugares/[slug]` llama `notFound()` dentro de `<Suspense>`: se muestra la UI 404, pero por el streaming el código HTTP puede ser 200.
 - Las fotos usan `<img>` directo (solo URLs https), nunca `next/image`.
+
+### Offline (RB-10)
+
+- **Archivos:** `public/sw.js`, `src/lib/{range,offline-set,offline-audio}.ts`, `src/server/trips-audio.ts`, `src/components/{pwa,offline}/*`, página pública `/offline`. `/sw.js` se sirve sin caché y sin CSP propia (la CSP del script limitaría sus `fetch` a Vercel Blob); está fuera del matcher del proxy.
+- **Cachés y estrategias:**
+
+  | Caché | Contenido | Estrategia |
+  |---|---|---|
+  | `rumbo-shell-v1` | `/offline`, manifest, icono | precache en `install`, cache-first |
+  | `rumbo-pages-v1` | navegaciones same-origin (máx. 30) | network-first, cae a la copia o a `/offline` |
+  | `rumbo-static-v1` | `/_next/static/*` (máx. 200) | cache-first |
+  | `rumbo-audio-v1` | MP3 descargados por el usuario | cache-first, responde `206` a `Range` (Safari) |
+
+  Tiles, Overpass, Server Actions y `/api/*` no se interceptan. **`rumbo-audio-v1` nunca se renombra** (borraría las descargas); las demás se versionan y `activate` borra las `rumbo-*` viejas.
+- **Descarga por viaje:** `getTripAudioManifest(userId, trip)` aplana las rutas del viaje y elige por lugar la guía `es` (o la primera por idioma) con `long` y `short`. El cliente descarga en serie con `fetch` directo a Vercel Blob (CORS `*` verificado); el audio nunca pasa por funciones de Vercel.
+- **Registro** en `localStorage` (`rumbo:offline-trips:v1`, `tripId -> URLs`). «Quitar descarga» borra las URLs del viaje menos las usadas por otros viajes descargados. El estado del botón se calcula contra la Cache API.
+- **Paridad:** `sw.js` es copia de `parseRange` de `src/lib/range.ts`; `src/lib/sw-script.test.ts` carga el SW en `node:vm` y verifica la paridad, el `206` y la limpieza de cachés.
+- **Registro del SW** solo en producción o con `NEXT_PUBLIC_ENABLE_SW=1` (en `next dev` interfiere con HMR). Probar con `pnpm build && pnpm start`.
+- **iOS:** instalar la PWA en la pantalla de inicio (Safari puede borrar el almacenamiento de sitios no instalados); `persist()` se pide al descargar.
+- **Limitaciones:** las páginas cacheadas quedan en el dispositivo tras cerrar sesión (uso personal; seguimiento); sin tiles offline; marcar visitado sin red falla con el mensaje de RB-9.

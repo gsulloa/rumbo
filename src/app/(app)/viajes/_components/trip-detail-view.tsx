@@ -12,7 +12,13 @@ import { DeleteTripButton } from "./delete-trip-button";
 import { StartRunLink } from "./start-run-link";
 import { TripItineraryList } from "./trip-itinerary-list";
 
-export function TripDetailView({ trip }: { trip: TripDetail }) {
+export function TripDetailView({
+  trip,
+  offlineAction,
+}: {
+  trip: TripDetail;
+  offlineAction?: React.ReactNode;
+}) {
   const placesById = useMemo(() => new Map(trip.places.map((p) => [p.id, p])), [trip.places]);
   const itinerary = useMemo(
     () =>
@@ -65,6 +71,7 @@ export function TripDetailView({ trip }: { trip: TripDetail }) {
         <div className="flex flex-wrap gap-2" data-slot="trip-run-actions">
           {/* RB-9: «Empezar recorrido» · RB-10: «Descargar audios» */}
           {itinerary.stops.length > 0 && <StartRunLink tripId={trip.id} resume={visited > 0} />}
+          {offlineAction}
         </div>
         <Link href={`/viajes/${trip.id}/editar`} className={buttonVariants({ variant: "outline" })}>
           Editar

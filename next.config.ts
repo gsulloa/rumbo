@@ -24,6 +24,14 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        // Sin CSP propia: la CSP del script del SW limitaría sus fetch a Vercel Blob.
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+        ],
+      },
     ];
   },
   turbopack: {

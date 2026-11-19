@@ -1,7 +1,5 @@
-import { LogOut } from "lucide-react";
-import { signOutAction } from "@/app/actions/auth";
 import { ThemeToggle } from "@/components/app-shell/theme-toggle";
-import { Button } from "@/components/ui/button";
+import { SignOutForm } from "@/components/app-shell/sign-out-form";
 import { getCurrentUser } from "@/server/auth";
 
 export async function UserMenu() {
@@ -21,12 +19,7 @@ export async function UserMenu() {
           {user.email}
         </span>
       </div>
-      <form action={signOutAction}>
-        <Button type="submit" variant="ghost" size="sm" aria-label="Cerrar sesión">
-          <LogOut />
-          <span className="hidden sm:inline">Cerrar sesión</span>
-        </Button>
-      </form>
+      <SignOutForm />
     </div>
   );
 }
