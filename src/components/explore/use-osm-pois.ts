@@ -1,0 +1,189 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { MapView } from "@/lib/map-types";
+import {
+  OSM_CACHE_MAX_CELLS,
+  OSM_CACHE_TTL_MS,
+  OSM_MAX_CELLS_PER_VIEW,
+  OSM_MIN_ZOOM,
+  OSM_RESULT_LIMIT,
+  OVERPASS_DEFAULT_URL,
+  TtlLruCache,
+  bboxOfCells,
+  buildOverpassQuery,
+  cellOfPoint,
+  cellsForBbox,
+  osmPoiKey,
+  overpassRemarkError,
+  parseOverpass,
+  snapBbox,
+  type OsmPoi,
+} from "@/lib/overpass";
+
+export type OsmPoisStatus = "idle" | "zoom" | "too-large" | "loading" | "ready" | "busy" | "error";
+
+const OVERPASS_URL = process.env.NEXT_PUBLIC_OVERPASS_URL || OVERPASS_DEFAULT_URL;
+// Datos públicos de OSM (no por usuario): seguro mantener en memoria de módulo.
+// `partialAt`: nº de celdas de la consulta si la respuesta vino truncada (0 = completa).
+type CellEntry = { pois: OsmPoi[]; partialAt: number };
+const cellCache = new TtlLruCache<CellEntry>(OSM_CACHE_MAX_CELLS, OSM_CACHE_TTL_MS);
+const DEBOUNCE_MS = 800;
+const BACKOFF_MS = [2000, 4000, 8000];
+
+const EMPTY: OsmPoi[] = [];
+
+function collect(cells: string[]): OsmPoi[] {
+  const seen = new Set<string>();
+  const out: OsmPoi[] = [];
+  for (const k of cells) {
+    for (const p of cellCache.get(k)?.pois ?? []) {
+      const key = osmPoiKey(p.osmType, p.osmId);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+export function useOsmPois(params: { view: MapView | null; active: boolean }): {
+  pois: OsmPoi[];
+  status: OsmPoisStatus;
+  truncated: boolean;
+  fetchedKeys: number;
+} {
+  const { view, active } = params;
+  // Estado de la consulta en curso; `version` fuerza releer la caché tras cada respuesta.
+  const [net, setNet] = useState<{
+    status: "loading" | "busy" | "error" | "done";
+    truncated: boolean;
+    version: number;
+  }>({ status: "done", truncated: false, version: 0 });
+  const [fetchedKeys, setFetchedKeys] = useState(0);
+
+  const west = view?.bbox[0];
+  const south = view?.bbox[1];
+  const east = view?.bbox[2];
+  const north = view?.bbox[3];
+  const zoom = view?.zoom;
+
+  // Derivado en render: sin setState síncrono en efectos.
+  const plan = useMemo(() => {
+    if (
+      !active ||
+      west === undefined ||
+      south === undefined ||
+      east === undefined ||
+      north === undefined ||
+      zoom === undefined
+    ) {
+      return { kind: "idle" as const };
+    }
+    if (zoom < OSM_MIN_ZOOM) return { kind: "zoom" as const };
+    const cells = cellsForBbox(snapBbox([west, south, east, north]));
+    if (cells.length > OSM_MAX_CELLS_PER_VIEW) return { kind: "too-large" as const };
+    return { kind: "cells" as const, cells };
+  }, [active, west, south, east, north, zoom]);
+
+  const cells = plan.kind === "cells" ? plan.cells : null;
+  const missing = useMemo(
+    // `net.version` fuerza reevaluar tras llenar la caché.
+    // Una celda parcial (respuesta truncada) se vuelve a pedir al acercar (menos celdas).
+    () =>
+      cells
+        ? cells.filter((k) => {
+            const e = cellCache.get(k);
+            return !e || (e.partialAt > cells.length && e.partialAt > 1);
+          })
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cells, net.version],
+  );
+  const pois = useMemo(
+    () => (cells ? collect(cells) : EMPTY),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cells, net.version],
+  );
+  const missingKey = missing.join("|");
+
+  useEffect(() => {
+    if (!cells || missing.length === 0) return;
+    const controller = new AbortController();
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const wanted = missing;
+
+    async function run(attempt: number) {
+      setNet((n) => ({ ...n, status: "loading" }));
+      try {
+        const res = await fetch(OVERPASS_URL, {
+          method: "POST",
+          body: new URLSearchParams({ data: buildOverpassQuery(bboxOfCells(wanted)) }),
+          signal: controller.signal,
+        });
+        if (res.status === 429 || res.status === 504) {
+          setNet((n) => ({ ...n, status: "busy" }));
+          if (attempt < BACKOFF_MS.length) {
+            retryTimer = setTimeout(() => void run(attempt + 1), BACKOFF_MS[attempt]);
+          }
+          return;
+        }
+        if (!res.ok) {
+          setNet((n) => ({ ...n, status: "error" }));
+          return;
+        }
+        const json: unknown = await res.json();
+        if (overpassRemarkError(json)) {
+          setNet((n) => ({ ...n, status: "busy" }));
+          if (attempt < BACKOFF_MS.length) {
+            retryTimer = setTimeout(() => void run(attempt + 1), BACKOFF_MS[attempt]);
+          }
+          return;
+        }
+        const list = parseOverpass(json);
+        const truncated = list.length >= OSM_RESULT_LIMIT;
+        const partialAt = truncated ? wanted.length : 0;
+        const byCell = new Map<string, OsmPoi[]>();
+        for (const p of list) {
+          const k = cellOfPoint(p.lat, p.lng);
+          const arr = byCell.get(k);
+          if (arr) arr.push(p);
+          else byCell.set(k, [p]);
+        }
+        for (const k of wanted) cellCache.set(k, { pois: byCell.get(k) ?? [], partialAt });
+        setNet((n) => ({
+          status: "done",
+          truncated,
+          version: n.version + 1,
+        }));
+        setFetchedKeys((n) => n + 1);
+      } catch {
+        if (controller.signal.aborted) return;
+        setNet((n) => ({ ...n, status: "error" }));
+      }
+    }
+
+    const timer = setTimeout(() => void run(0), DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      if (retryTimer) clearTimeout(retryTimer);
+      controller.abort();
+    };
+    // `missingKey` identifica el conjunto de celdas faltantes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cells, missingKey]);
+
+  let status: OsmPoisStatus;
+  if (plan.kind === "idle") status = "idle";
+  else if (plan.kind === "zoom") status = "zoom";
+  else if (plan.kind === "too-large") status = "too-large";
+  else if (missing.length === 0) status = "ready";
+  else status = net.status === "done" ? "loading" : net.status;
+
+  return {
+    pois,
+    status,
+    truncated: status === "ready" && net.truncated,
+    fetchedKeys,
+  };
+}

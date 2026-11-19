@@ -102,6 +102,7 @@ export function Explorer() {
           <div className="pointer-events-auto w-full max-w-sm">
             <DestinationSearch onSelect={onDestination} />
           </div>
+          {active.overlay ? <div className="pointer-events-auto max-w-sm">{active.overlay}</div> : null}
         </div>
       </div>
       {selection && selection.layerId === activeId && active.sheet ? (
