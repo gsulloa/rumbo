@@ -9,6 +9,7 @@ import { buildItinerary } from "@/lib/trip-itinerary";
 import type { TripDetail } from "@/server/trips";
 import { formatMinutes } from "@/app/(app)/rutas/_components/format";
 import { DeleteTripButton } from "./delete-trip-button";
+import { StartRunLink } from "./start-run-link";
 import { TripItineraryList } from "./trip-itinerary-list";
 
 export function TripDetailView({ trip }: { trip: TripDetail }) {
@@ -63,6 +64,7 @@ export function TripDetailView({ trip }: { trip: TripDetail }) {
       <div className="flex flex-wrap items-start gap-2">
         <div className="flex flex-wrap gap-2" data-slot="trip-run-actions">
           {/* RB-9: «Empezar recorrido» · RB-10: «Descargar audios» */}
+          {itinerary.stops.length > 0 && <StartRunLink tripId={trip.id} resume={visited > 0} />}
         </div>
         <Link href={`/viajes/${trip.id}/editar`} className={buttonVariants({ variant: "outline" })}>
           Editar
