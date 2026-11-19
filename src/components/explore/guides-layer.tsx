@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { listGuidedPlacesAction, type GuidedPlaceMarker } from "@/app/actions/guides";
+import { Button } from "@/components/ui/button";
 import type { MapMarker } from "@/lib/map-types";
 import { GuidesSheet } from "./guides-sheet";
 import { EMPTY_LAYER_RESULT, type ExploreLayer } from "./types";
@@ -16,7 +18,10 @@ import { EMPTY_LAYER_RESULT, type ExploreLayer } from "./types";
  * de cada lugar se pide al seleccionarlo (ver GuidesSheet).
  */
 export const useGuidesLayer: ExploreLayer = ({ active, selectedId }) => {
-  const [places, setPlaces] = useState<GuidedPlaceMarker[] | null>(null);
+  const [state, setState] = useState<
+    { kind: "idle" | "error" } | { kind: "ready"; places: GuidedPlaceMarker[] }
+  >({ kind: "idle" });
+  const [nonce, setNonce] = useState(0);
   const requestedRef = useRef(false);
 
   useEffect(() => {
@@ -24,21 +29,24 @@ export const useGuidesLayer: ExploreLayer = ({ active, selectedId }) => {
     requestedRef.current = true;
     listGuidedPlacesAction()
       .then((rows) => {
-        setPlaces(rows);
+        setState({ kind: "ready", places: rows });
         if (rows.length >= 500) {
           toast.info("Se muestran los primeros 500 lugares con audioguía.");
-        }
-        if (rows.length === 0) {
-          toast.info(
-            "Todavía no tienes lugares con audioguía. Impórtalos o agrégalos desde «Explorar todo».",
-          );
         }
       })
       .catch(() => {
         requestedRef.current = false;
-        toast.error("No se pudieron cargar tus audioguías.");
+        setState({ kind: "error" });
       });
-  }, [active]);
+  }, [active, nonce]);
+
+  const retry = () => {
+    requestedRef.current = false;
+    setState({ kind: "idle" });
+    setNonce((n) => n + 1);
+  };
+
+  const places = state.kind === "ready" ? state.places : null;
 
   const markers = useMemo<MapMarker[]>(
     () =>
@@ -58,5 +66,43 @@ export const useGuidesLayer: ExploreLayer = ({ active, selectedId }) => {
   );
 
   if (!active) return EMPTY_LAYER_RESULT;
-  return { markers, sheet: selected ? <GuidesSheet key={selected.id} place={selected} /> : null };
+
+  const pill = "w-fit rounded-md bg-background/90 px-2 py-1 text-xs shadow-sm";
+  let overlay: ReactNode = null;
+  if (state.kind === "idle") {
+    overlay = (
+      <p role="status" className={pill}>
+        Cargando tus audioguías…
+      </p>
+    );
+  } else if (state.kind === "error") {
+    overlay = (
+      <div className="flex flex-col items-start gap-1">
+        <p role="status" className={pill}>
+          No se pudieron cargar tus audioguías.
+        </p>
+        <Button size="xs" variant="outline" onClick={retry}>
+          Reintentar
+        </Button>
+      </div>
+    );
+  } else if (places && places.length === 0) {
+    overlay = (
+      <div className="flex flex-col items-start gap-1">
+        <p role="status" className={pill}>
+          Aún no importaste audioguías: ejecuta{" "}
+          <code className="font-mono">pnpm content-import --email &lt;tu-email&gt; --commit</code>.
+        </p>
+        <Link href="/mapa?modo=todo" className={`${pill} underline`}>
+          O explora lugares de OpenStreetMap
+        </Link>
+      </div>
+    );
+  }
+
+  return {
+    markers,
+    sheet: selected ? <GuidesSheet key={selected.id} place={selected} /> : null,
+    overlay,
+  };
 };

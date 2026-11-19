@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MapView } from "@/lib/map-types";
 import {
   OSM_CACHE_MAX_CELLS,
@@ -8,28 +8,34 @@ import {
   OSM_MAX_CELLS_PER_VIEW,
   OSM_MIN_ZOOM,
   OSM_RESULT_LIMIT,
-  OVERPASS_DEFAULT_URL,
   TtlLruCache,
   bboxOfCells,
   buildOverpassQuery,
   cellOfPoint,
   cellsForBbox,
+  fetchFailureAction,
   osmPoiKey,
   overpassRemarkError,
   parseOverpass,
+  parseOverpassEndpoints,
   snapBbox,
   type OsmPoi,
 } from "@/lib/overpass";
 
 export type OsmPoisStatus = "idle" | "zoom" | "too-large" | "loading" | "ready" | "busy" | "error";
 
-const OVERPASS_URL = process.env.NEXT_PUBLIC_OVERPASS_URL || OVERPASS_DEFAULT_URL;
+export type OsmPoisErrorKind = "network" | "http" | null;
+
+const OVERPASS_URLS = parseOverpassEndpoints(process.env.NEXT_PUBLIC_OVERPASS_URL);
+// Índice del endpoint que funcionó por última vez (datos públicos; memoria de módulo).
+let endpointIdx = 0;
 // Datos públicos de OSM (no por usuario): seguro mantener en memoria de módulo.
 // `partialAt`: nº de celdas de la consulta si la respuesta vino truncada (0 = completa).
 type CellEntry = { pois: OsmPoi[]; partialAt: number };
 const cellCache = new TtlLruCache<CellEntry>(OSM_CACHE_MAX_CELLS, OSM_CACHE_TTL_MS);
 const DEBOUNCE_MS = 800;
 const BACKOFF_MS = [2000, 4000, 8000];
+const FETCH_TIMEOUT_MS = 20000;
 
 const EMPTY: OsmPoi[] = [];
 
@@ -52,6 +58,8 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
   status: OsmPoisStatus;
   truncated: boolean;
   fetchedKeys: number;
+  errorKind: OsmPoisErrorKind;
+  retry: () => void;
 } {
   const { view, active } = params;
   // Estado de la consulta en curso; `version` fuerza releer la caché tras cada respuesta.
@@ -59,7 +67,13 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
     status: "loading" | "busy" | "error" | "done";
     truncated: boolean;
     version: number;
-  }>({ status: "done", truncated: false, version: 0 });
+    errorKind: OsmPoisErrorKind;
+  }>({ status: "done", truncated: false, version: 0, errorKind: null });
+  const [retryNonce, setRetryNonce] = useState(0);
+  const retry = useCallback(() => {
+    endpointIdx = 0;
+    setRetryNonce((n) => n + 1);
+  }, []);
   const [fetchedKeys, setFetchedKeys] = useState(0);
 
   const west = view?.bbox[0];
@@ -113,30 +127,50 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const wanted = missing;
 
-    async function run(attempt: number) {
-      setNet((n) => ({ ...n, status: "loading" }));
+    // Prueba el siguiente endpoint de la lista; devuelve true si relanzó la consulta.
+    function tryNext(attempt: number, hops: number): boolean {
+      if (hops >= OVERPASS_URLS.length - 1) return false;
+      endpointIdx = (endpointIdx + 1) % OVERPASS_URLS.length;
+      void run(attempt, hops + 1);
+      return true;
+    }
+
+    function failAll(errorKind: "network" | "http") {
+      endpointIdx = 0;
+      setNet((n) => ({ ...n, status: "error", errorKind }));
+    }
+
+    async function run(attempt: number, hops: number) {
+      setNet((n) => ({ ...n, status: "loading", errorKind: null }));
+      // Timeout por intento (compatible con Safari antiguo: sin AbortSignal.any).
+      const attemptController = new AbortController();
+      const onAbort = () => attemptController.abort();
+      controller.signal.addEventListener("abort", onAbort);
+      const timeoutId = setTimeout(() => attemptController.abort(), FETCH_TIMEOUT_MS);
       try {
-        const res = await fetch(OVERPASS_URL, {
+        const url = OVERPASS_URLS[endpointIdx % OVERPASS_URLS.length];
+        const res = await fetch(url, {
           method: "POST",
           body: new URLSearchParams({ data: buildOverpassQuery(bboxOfCells(wanted)) }),
-          signal: controller.signal,
+          signal: attemptController.signal,
         });
         if (res.status === 429 || res.status === 504) {
           setNet((n) => ({ ...n, status: "busy" }));
           if (attempt < BACKOFF_MS.length) {
-            retryTimer = setTimeout(() => void run(attempt + 1), BACKOFF_MS[attempt]);
+            retryTimer = setTimeout(() => void run(attempt + 1, hops), BACKOFF_MS[attempt]);
           }
           return;
         }
         if (!res.ok) {
-          setNet((n) => ({ ...n, status: "error" }));
+          if (tryNext(attempt, hops)) return;
+          failAll("http");
           return;
         }
         const json: unknown = await res.json();
         if (overpassRemarkError(json)) {
           setNet((n) => ({ ...n, status: "busy" }));
           if (attempt < BACKOFF_MS.length) {
-            retryTimer = setTimeout(() => void run(attempt + 1), BACKOFF_MS[attempt]);
+            retryTimer = setTimeout(() => void run(attempt + 1, hops), BACKOFF_MS[attempt]);
           }
           return;
         }
@@ -155,15 +189,20 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
           status: "done",
           truncated,
           version: n.version + 1,
+          errorKind: null,
         }));
         setFetchedKeys((n) => n + 1);
       } catch {
-        if (controller.signal.aborted) return;
-        setNet((n) => ({ ...n, status: "error" }));
+        if (fetchFailureAction(controller.signal.aborted) === "ignore") return;
+        if (tryNext(attempt, hops)) return;
+        failAll("network");
+      } finally {
+        clearTimeout(timeoutId);
+        controller.signal.removeEventListener("abort", onAbort);
       }
     }
 
-    const timer = setTimeout(() => void run(0), DEBOUNCE_MS);
+    const timer = setTimeout(() => void run(0, 0), DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
       if (retryTimer) clearTimeout(retryTimer);
@@ -171,7 +210,7 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
     };
     // `missingKey` identifica el conjunto de celdas faltantes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cells, missingKey]);
+  }, [cells, missingKey, retryNonce]);
 
   let status: OsmPoisStatus;
   if (plan.kind === "idle") status = "idle";
@@ -185,5 +224,7 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
     status,
     truncated: status === "ready" && net.truncated,
     fetchedKeys,
+    errorKind: status === "error" ? net.errorKind : null,
+    retry,
   };
 }

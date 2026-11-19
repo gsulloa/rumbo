@@ -188,7 +188,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 
 ### Datos externos: Overpass (RB-12)
 
-- **Desde el cliente (D10):** el modo «Explorar todo» consulta Overpass directamente desde el navegador: cero invocaciones de Vercel, cuota por IP del usuario, CORS abierto y sin secretos. `POST` con cuerpo `application/x-www-form-urlencoded` (petición CORS simple, sin preflight). Endpoint configurable con `NEXT_PUBLIC_OVERPASS_URL`.
+- **Desde el cliente (D10):** el modo «Explorar todo» consulta Overpass directamente desde el navegador: cero invocaciones de Vercel, cuota por IP del usuario, CORS abierto y sin secretos. `POST` con cuerpo `application/x-www-form-urlencoded` (petición CORS simple, sin preflight). Endpoints configurables con `NEXT_PUBLIC_OVERPASS_URL` (lista separada por comas, con fallback ante un error de red o HTTP).
 - **Política respetada** ([instancias públicas](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances)): solo zoom >= 15; debounce de 800 ms (además de los 400 ms del mapa); `AbortController`; grilla de 0,01° con caché LRU de 64 celdas y TTL de 15 min en memoria; `[timeout:15]` y `out center tags 300`; backoff de 2/4/8 s ante 429/504; máximo 40 celdas por vista.
 - **Persistencia:** solo se guarda el POI que el usuario agrega (`origin = 'osm'`, slug `<nombre>-osm-<tipo>-<id>`, `sources` OSM/ODbL, `osm_tags` con lista blanca de 19 claves), idempotente por `(user_id, osm_type, osm_id)`.
 - **Coincidencias con la biblioteca:** Server Action `matchOsmPlaces`, una por lote de POIs nuevos.

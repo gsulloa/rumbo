@@ -6,7 +6,8 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LazyRumboMap } from "@/components/map/lazy-rumbo-map";
-import type { FitTo, MapLayer, MapView } from "@/lib/map-types";
+import { DEFAULT_MAP_CENTER, type FitTo, type MapLayer, type MapView } from "@/lib/map-types";
+import { OSM_MIN_ZOOM } from "@/lib/overpass";
 import { DestinationSearch } from "./destination-search";
 import { EXPLORER_FRAME_CLASS } from "./explorer-frame";
 import { useGuidesLayer } from "./guides-layer";
@@ -16,6 +17,9 @@ import { parseExploreMode, type ExploreDestination, type ExploreMode } from "./t
 import { useTripDraft } from "./use-trip-draft";
 
 type LayerKey = "guides" | "osm";
+
+// Abre al umbral de OSM para que "Explorar todo" cargue sin hacer zoom (#31).
+const EXPLORER_INITIAL_VIEW = { center: DEFAULT_MAP_CENTER, zoom: OSM_MIN_ZOOM };
 
 export function Explorer() {
   const searchParams = useSearchParams();
@@ -78,6 +82,7 @@ export function Explorer() {
       <div className="relative min-h-0 flex-1">
         <LazyRumboMap
           layers={layers}
+          initialView={EXPLORER_INITIAL_VIEW}
           onMarkerClick={onMarkerClick}
           onViewChange={setView}
           fitTo={fit.fitTo}
