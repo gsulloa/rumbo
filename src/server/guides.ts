@@ -1,0 +1,128 @@
+import "server-only";
+import { and, asc, desc, eq, or } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "@/db";
+import {
+  guideAudios,
+  guides,
+  places,
+  visits,
+  type AudioVariant,
+  type Place,
+  type PlaceSource,
+} from "@/db/schema";
+import { SLUG_REGEX } from "@/lib/content/common";
+
+export type GuideAudioInfo = { variant: AudioVariant; url: string; durationSeconds: number };
+export type GuideDetail = {
+  id: string;
+  language: string;
+  title: string;
+  summary: string;
+  body: string;
+  scriptLong: string;
+  scriptShort: string | null;
+  sources: PlaceSource[];
+  /** Orden: long primero, luego short. */
+  audios: GuideAudioInfo[];
+};
+export type PlaceDetail = Pick<
+  Place,
+  | "id"
+  | "slug"
+  | "name"
+  | "summary"
+  | "lat"
+  | "lng"
+  | "address"
+  | "city"
+  | "country"
+  | "categories"
+  | "sources"
+  | "photos"
+  | "estimatedVisitMinutes"
+  | "origin"
+  | "osmType"
+  | "osmId"
+> & {
+  /** Ordenadas por language asc. */
+  guides: GuideDetail[];
+  /** Última visita con status 'visited'. */
+  lastVisitAt: Date | null;
+};
+
+// `userId` viene de `requireUser()`; el slug/id del cliente solo identifica, nunca autoriza.
+export async function getPlaceDetail(
+  userId: string,
+  slugOrId: string,
+): Promise<PlaceDetail | null> {
+  const key = slugOrId.trim();
+  const isUuid = z.uuid().safeParse(key).success;
+  const isSlug = key.length <= 80 && SLUG_REGEX.test(key);
+  if (!isUuid && !isSlug) return null;
+
+  const identity =
+    isUuid && isSlug
+      ? or(eq(places.id, key), eq(places.slug, key))
+      : isUuid
+        ? eq(places.id, key)
+        : eq(places.slug, key);
+
+  const row = await getDb().query.places.findFirst({
+    where: and(eq(places.userId, userId), identity),
+    columns: {
+      id: true,
+      slug: true,
+      name: true,
+      summary: true,
+      lat: true,
+      lng: true,
+      address: true,
+      city: true,
+      country: true,
+      categories: true,
+      sources: true,
+      photos: true,
+      estimatedVisitMinutes: true,
+      origin: true,
+      osmType: true,
+      osmId: true,
+    },
+    with: {
+      guides: {
+        where: eq(guides.userId, userId),
+        orderBy: [asc(guides.language)],
+        columns: {
+          id: true,
+          language: true,
+          title: true,
+          summary: true,
+          body: true,
+          scriptLong: true,
+          scriptShort: true,
+          sources: true,
+        },
+        with: {
+          audios: {
+            columns: { variant: true, url: true, durationSeconds: true },
+            orderBy: [asc(guideAudios.variant)],
+          },
+        },
+      },
+      visits: {
+        where: and(eq(visits.userId, userId), eq(visits.status, "visited")),
+        orderBy: [desc(visits.visitedAt)],
+        limit: 1,
+        columns: { visitedAt: true },
+      },
+    },
+  });
+  if (!row) return null;
+
+  const { visits: lastVisits, ...rest } = row;
+  return { ...rest, lastVisitAt: lastVisits[0]?.visitedAt ?? null };
+}
+
+export function pickGuide(guideList: GuideDetail[], language = "es"): GuideDetail | null {
+  return guideList.find((g) => g.language === language) ?? guideList[0] ?? null;
+}

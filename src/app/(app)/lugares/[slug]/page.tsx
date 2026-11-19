@@ -1,0 +1,171 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { AddToTripButton } from "@/components/places/add-to-trip-button";
+import { DirectionsLink } from "@/components/places/directions-link";
+import { PlaceGuidePlayer } from "@/components/places/place-guide-player";
+import { PlaceMiniMap } from "@/components/places/place-mini-map";
+import { isHttpsUrl, mergeSources } from "@/lib/library";
+import { requireUser } from "@/server/auth";
+import { getPlaceDetail, pickGuide } from "@/server/guides";
+
+export const metadata = { title: "Lugar" };
+
+export default function PlacePage({ params }: PageProps<"/lugares/[slug]">) {
+  return (
+    <Suspense fallback={<PlaceSkeleton />}>
+      <PlaceContent params={params} />
+    </Suspense>
+  );
+}
+
+function PlaceSkeleton() {
+  return (
+    <div className="flex max-w-2xl flex-col gap-3">
+      <div className="h-8 w-2/3 animate-pulse rounded-lg bg-muted" />
+      <div className="h-24 animate-pulse rounded-lg bg-muted" />
+      <div className="h-48 animate-pulse rounded-lg bg-muted" />
+    </div>
+  );
+}
+
+async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["params"] }) {
+  const { slug } = await params;
+  const userId = await requireUser();
+  let key = slug;
+  try {
+    key = decodeURIComponent(slug);
+  } catch {
+    // slug malformado: se usa tal cual y getPlaceDetail lo rechaza
+  }
+  const place = await getPlaceDetail(userId, key);
+  if (!place) notFound();
+
+  const guide = pickGuide(place.guides);
+  const photos = place.photos.filter((p) => isHttpsUrl(p.url));
+  const sources = mergeSources(place.sources, guide?.sources ?? []);
+  const summary = place.summary ?? guide?.summary;
+  const place2 = [place.city, place.country].filter(Boolean).join(", ");
+
+  return (
+    <div className="flex max-w-2xl flex-col gap-6">
+      <Link
+        href="/lugares"
+        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="size-4" />
+        Lugares
+      </Link>
+
+      <header className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold">{place.name}</h1>
+        {place2 ? <p className="text-sm text-muted-foreground">{place2}</p> : null}
+        {place.categories.length > 0 ? (
+          <ul className="flex flex-wrap gap-1.5">
+            {place.categories.map((c) => (
+              <li key={c} className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                {c}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p className="text-sm text-muted-foreground">
+          {place.lastVisitAt
+            ? `Visitado el ${new Intl.DateTimeFormat("es-CL", { dateStyle: "medium" }).format(place.lastVisitAt)}`
+            : "Pendiente"}
+        </p>
+        {summary ? <p>{summary}</p> : null}
+        <div className="flex flex-wrap gap-2">
+          <AddToTripButton placeId={place.id} name={place.name} />
+          <DirectionsLink lat={place.lat} lng={place.lng} />
+        </div>
+      </header>
+
+      {guide ? (
+        <>
+          <section className="flex flex-col gap-3">
+            <h2 className="text-lg font-semibold">Audioguía</h2>
+            <PlaceGuidePlayer
+              guideId={guide.id}
+              guideTitle={guide.title}
+              placeName={place.name}
+              audios={guide.audios}
+              scriptLong={guide.scriptLong}
+              scriptShort={guide.scriptShort}
+            />
+          </section>
+          <section className="flex flex-col gap-2">
+            <h2 className="text-lg font-semibold">Historia</h2>
+            <div className="whitespace-pre-line leading-relaxed">{guide.body}</div>
+          </section>
+        </>
+      ) : (
+        <Card>
+          <CardContent className="text-sm text-muted-foreground">
+            Sin audioguía todavía.
+          </CardContent>
+        </Card>
+      )}
+
+      {photos.length > 0 ? (
+        <section className="flex flex-col gap-3">
+          {photos.map((photo) => (
+            <figure key={photo.url} className="flex flex-col gap-1">
+              {/* eslint-disable-next-line @next/next/no-img-element -- imágenes remotas sin next/image (cuota de optimización de Vercel Hobby) */}
+              <img
+                src={photo.url}
+                alt={place.name}
+                loading="lazy"
+                decoding="async"
+                className="aspect-[4/3] w-full rounded-lg object-cover"
+              />
+              {photo.credit || photo.license ? (
+                <figcaption className="text-xs text-muted-foreground">
+                  {[photo.credit, photo.license].filter(Boolean).join(" · ")}
+                </figcaption>
+              ) : null}
+            </figure>
+          ))}
+        </section>
+      ) : null}
+
+      <PlaceMiniMap id={place.id} name={place.name} lat={place.lat} lng={place.lng} />
+
+      {sources.length > 0 || place.origin === "osm" ? (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold">Fuentes</h2>
+          <ul className="flex flex-col gap-1 text-sm">
+            {sources.map((s) => (
+              <li key={s.url}>
+                <a
+                  href={s.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4"
+                >
+                  {s.title}
+                </a>
+                {s.license ? <span className="text-muted-foreground"> · {s.license}</span> : null}
+              </li>
+            ))}
+            {place.origin === "osm" ? (
+              <li className="text-muted-foreground">
+                Datos del lugar:{" "}
+                <a
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4"
+                >
+                  © OpenStreetMap contributors (ODbL)
+                </a>
+              </li>
+            ) : null}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
