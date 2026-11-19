@@ -15,7 +15,7 @@ export function NavList({
   pathname: string | null;
 }) {
   return (
-    <ul className={variant === "sidebar" ? "flex flex-col gap-1" : "grid grid-cols-3"}>
+    <ul className={variant === "sidebar" ? "flex flex-col gap-1" : "grid grid-cols-4"}>
       {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
         const active = isActivePath(pathname, href);
         return (

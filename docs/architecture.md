@@ -175,6 +175,17 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 - **404:** un id ajeno, inexistente o no uuid devuelve `notFound()` en detalle y editor.
 - **`getRouteGraph(userId, ids)`** es el contrato para RB-13: rutas pedidas del usuario + sus hijas directas y los lugares que usan.
 
+### Viajes (RB-13)
+
+- Módulos: `src/server/trips.ts`, `src/app/actions/trips.ts`, `src/lib/trip-itinerary.ts` (+ test) y pantallas `/viajes/**`.
+- **Rutas vivas (D9):** `trip_items` referencia `routes.id`; el itinerario se aplana al leer, así que editar una ruta cambia todos los viajes que la usan. Reutilizar una ruta no copia lugares, guías ni rutas: sólo inserta una fila en `trip_items`.
+- **Cálculo del itinerario:** «Optimizar» = `planTrip` (lugares sueltos + rutas como bloques: entrada = primera parada, salida = última, orden interno fijo) con el tiempo disponible como presupuesto; los excluidos no se guardan. Totales = paradas aplanadas y deduplicadas (primera aparición) en el orden actual, haversine × 1,3 a 4,5 km/h desde la partida + visitas. `planned_total_minutes` lo calcula el servidor con la misma función. Límite: `planTrip` cuenta dos veces un lugar repetido al decidir exclusiones.
+- **Borrador:** `/viajes/nuevo` precarga el borrador de `localStorage`, descarta ids que no son del usuario y lo vacía al guardar.
+- **Lecturas:** planificador = 1 round-trip (`getRouteEditorData`) + viaje en paralelo al editar; lista y detalle = 1 `db.batch` + `getRouteGraph`.
+- **Seguridad (D14):** cada `place_id`/`route_id` se valida como del usuario antes de escribir; update/delete con `id` + `user_id`; ids ajenos → 404.
+- **Borrar** un viaje no borra lugares, rutas ni visitas (`visits.trip_id` → null).
+- **Partida:** un único punto elegido por el usuario (`start_lat/lng`, 5 decimales); no se guarda rastro.
+
 ### Datos externos: Overpass (RB-12)
 
 - **Desde el cliente (D10):** el modo «Explorar todo» consulta Overpass directamente desde el navegador: cero invocaciones de Vercel, cuota por IP del usuario, CORS abierto y sin secretos. `POST` con cuerpo `application/x-www-form-urlencoded` (petición CORS simple, sin preflight). Endpoint configurable con `NEXT_PUBLIC_OVERPASS_URL`.
