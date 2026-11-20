@@ -27,6 +27,8 @@ export function findCodex(
 /** Plantilla de config.toml (verificada con --strict-config en codex 0.163.0). */
 export function buildCodexConfig(opts: { installDir: string; agentDir: string }): string {
   const q = (s: string) => JSON.stringify(s);
+  // Temporales del agente: dentro de su carpeta (el sandbox deniega /tmp y :tmpdir del sistema).
+  const tmp = path.join(opts.agentDir, "tmp");
   return `# Generado por scripts/content-agent/text-agent.ts en cada ejecución. No editar a mano.
 model_reasoning_effort = "medium"
 approval_policy = "never"
@@ -64,7 +66,7 @@ enabled = false
 
 [shell_environment_policy]
 inherit = "none"
-set = { PATH = "/usr/bin:/bin:/usr/sbin:/sbin", HOME = ${q(opts.agentDir)}, LANG = "C.UTF-8" }
+set = { PATH = "/usr/bin:/bin:/usr/sbin:/sbin", HOME = ${q(opts.agentDir)}, TMPDIR = ${q(tmp)}, TMP = ${q(tmp)}, TEMP = ${q(tmp)}, TMPPREFIX = ${q(path.join(tmp, "zsh"))}, LANG = "C.UTF-8" }
 
 [permissions.rumbo-agent]
 extends = ":workspace"

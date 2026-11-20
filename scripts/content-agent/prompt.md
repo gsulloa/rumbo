@@ -43,10 +43,13 @@ archivos locales más allá del nombre y la ciudad del lugar.
      Generalitat) y UNESCO;
    - al menos 2 fuentes por guía;
    - si dos fuentes discrepan en un dato, no lo uses o explícalo en `## Notas`.
-4. Escribe `guides/<slug>.json` con el formato de la sección 3 (con `apply_patch` o un heredoc).
-   Valida que el JSON parsea con `python3 -m json.tool guides/<slug>.json > /dev/null` y cuenta las
-   palabras de cada guion (escríbelo en un archivo temporal del directorio actual y usa `wc -w`).
-   Borra esos temporales.
+4. Escribe `guides/<slug>.json` con el formato de la sección 3, preferentemente con `apply_patch`
+   (no necesita archivos temporales). Si usas la shell, `$TMPDIR` (y `$TMPPREFIX`) apuntan a `tmp/` dentro de tu
+   carpeta (`/tmp` está denegado). **No uses `python3`**: en macOS es un stub de Xcode que falla en
+   el sandbox. Si `node` está en PATH puedes usarlo para validar que el JSON parsea
+   (`node -e 'JSON.parse(require("fs").readFileSync("guides/<slug>.json","utf8"))'`) y `wc -w` para
+   contar palabras; si no, revisa el JSON a ojo. Borra tus temporales de `tmp/`. Si una escritura
+   falla, reintenta con `apply_patch` antes de declarar la unidad como fallida.
 5. Al terminar todas las unidades, escribe `results.json` (sección 5).
 6. Tu **último mensaje** es el reporte (sección 6).
 
