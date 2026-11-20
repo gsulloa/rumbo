@@ -191,6 +191,13 @@ async function validateWrite(
 
 export async function listTrips(userId: string): Promise<TripSummary[]> {
   const db = getDb();
+  // Mismas filas que `tripRows`: acota items y visitas a los viajes que se listan.
+  const topTripIds = db
+    .select({ id: trips.id })
+    .from(trips)
+    .where(eq(trips.userId, userId))
+    .orderBy(desc(trips.updatedAt), asc(trips.id))
+    .limit(MAX_TRIPS);
   const [tripRows, itemRows, visitRows] = await db.batch([
     db
       .select({
@@ -213,7 +220,7 @@ export async function listTrips(userId: string): Promise<TripSummary[]> {
       })
       .from(tripItems)
       .innerJoin(trips, eq(trips.id, tripItems.tripId))
-      .where(eq(trips.userId, userId))
+      .where(and(eq(trips.userId, userId), inArray(tripItems.tripId, topTripIds)))
       .orderBy(asc(tripItems.tripId), asc(tripItems.position)),
     db
       .selectDistinct({ tripId: visits.tripId, placeId: visits.placeId })
@@ -222,7 +229,7 @@ export async function listTrips(userId: string): Promise<TripSummary[]> {
         and(
           eq(visits.userId, userId),
           eq(visits.status, "visited"),
-          sql`${visits.tripId} is not null`,
+          inArray(visits.tripId, topTripIds),
         ),
       ),
   ]);
