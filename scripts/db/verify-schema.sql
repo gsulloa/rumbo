@@ -3,7 +3,7 @@
 --   psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -v u1=<uuid> -v u2=<uuid> \
 --     -f scripts/db/verify-schema.sql
 -- En Neon, u1 = tu id en neon_auth.user; u2 = otro usuario existente o el mismo
--- (en ese caso el caso 9 imprime SKIP). Cada caso imprime PASS o FAIL.
+-- (en ese caso los casos 9 y 11 imprimen SKIP). Cada caso imprime PASS o FAIL.
 BEGIN;
 SELECT set_config('rb.u1', :'u1', true), set_config('rb.u2', :'u2', true);
 
@@ -13,6 +13,7 @@ DECLARE
   u2 uuid := current_setting('rb.u2')::uuid;
   p_cat uuid; p_llo uuid; p_tor uuid;
   r_a uuid; r_b uuid; r_c uuid; r_d uuid;
+  p_x uuid; t_a uuid; t_x uuid; v_a uuid;
 BEGIN
   INSERT INTO places (user_id, slug, name, lat, lng) VALUES (u1, 'catedral-de-valencia', 'Catedral de Valencia', 39.4755, -0.3753) RETURNING id INTO p_cat;
   INSERT INTO places (user_id, slug, name, lat, lng) VALUES (u1, 'llotja-de-la-seda', 'Llotja de la Seda', 39.4744, -0.3784) RETURNING id INTO p_llo;
@@ -62,7 +63,7 @@ BEGIN
     DELETE FROM places WHERE id = p_cat;
     RAISE NOTICE 'FAIL 5: borrado de lugar con visita';
   EXCEPTION WHEN OTHERS THEN
-    IF SQLSTATE = '23503' THEN RAISE NOTICE 'PASS 5: lugar con visita (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 5: %', SQLSTATE; END IF;
+    IF SQLSTATE IN ('23503','23001') THEN RAISE NOTICE 'PASS 5: lugar con visita (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 5: %', SQLSTATE; END IF;
   END;
 
   -- 6. borrar lugar usado en una ruta
@@ -71,7 +72,7 @@ BEGIN
     DELETE FROM places WHERE id = p_llo;
     RAISE NOTICE 'FAIL 6: borrado de lugar en ruta';
   EXCEPTION WHEN OTHERS THEN
-    IF SQLSTATE = '23503' THEN RAISE NOTICE 'PASS 6: lugar en ruta (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 6: %', SQLSTATE; END IF;
+    IF SQLSTATE IN ('23503','23001') THEN RAISE NOTICE 'PASS 6: lugar en ruta (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 6: %', SQLSTATE; END IF;
   END;
 
   -- 7. lugar y ruta a la vez
@@ -131,6 +132,76 @@ BEGIN
     IF SQLSTATE = '23505' THEN RAISE NOTICE 'PASS 10b: posiciones duplicadas (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 10b: %', SQLSTATE; END IF;
   END;
   SET CONSTRAINTS ALL DEFERRED;
+
+  -- 11. propiedad (RB004): referencias a datos de otro usuario
+  IF u1 <> u2 THEN
+    INSERT INTO places (user_id, slug, name, lat, lng) VALUES (u2, 'ajeno', 'Ajeno', 1, 1) RETURNING id INTO p_x;
+    INSERT INTO trips (user_id, name, destination_name, destination_lat, destination_lng) VALUES (u1, 'Viaje A', 'Valencia', 39.47, -0.37) RETURNING id INTO t_a;
+    INSERT INTO trips (user_id, name, destination_name, destination_lat, destination_lng) VALUES (u2, 'Viaje X', 'Valencia', 39.47, -0.37) RETURNING id INTO t_x;
+    BEGIN
+      INSERT INTO route_items (route_id, position, place_id) VALUES (r_c, 20, p_x);
+      RAISE NOTICE 'FAIL 11a: aceptado';
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE = 'RB004' THEN RAISE NOTICE 'PASS 11a: %', SQLSTATE; ELSE RAISE NOTICE 'FAIL 11a: %', SQLSTATE; END IF;
+    END;
+    BEGIN
+      UPDATE route_items SET place_id = p_x WHERE route_id = r_c AND place_id = p_cat;
+      RAISE NOTICE 'FAIL 11b: aceptado';
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE = 'RB004' THEN RAISE NOTICE 'PASS 11b: %', SQLSTATE; ELSE RAISE NOTICE 'FAIL 11b: %', SQLSTATE; END IF;
+    END;
+    BEGIN
+      INSERT INTO trip_items (trip_id, position, place_id) VALUES (t_a, 0, p_x);
+      RAISE NOTICE 'FAIL 11c: aceptado';
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE = 'RB004' THEN RAISE NOTICE 'PASS 11c: %', SQLSTATE; ELSE RAISE NOTICE 'FAIL 11c: %', SQLSTATE; END IF;
+    END;
+    BEGIN
+      INSERT INTO trip_items (trip_id, position, route_id) VALUES (t_a, 1, r_d);
+      RAISE NOTICE 'FAIL 11d: aceptado';
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE = 'RB004' THEN RAISE NOTICE 'PASS 11d: %', SQLSTATE; ELSE RAISE NOTICE 'FAIL 11d: %', SQLSTATE; END IF;
+    END;
+    BEGIN
+      INSERT INTO guides (user_id, place_id, slug, title, summary, body, script_long, content_hash) VALUES (u1, p_x, 'guia-ajena', 'T', 'S', 'B', 'L', 'h');
+      RAISE NOTICE 'FAIL 11e: aceptado';
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE = 'RB004' THEN RAISE NOTICE 'PASS 11e: %', SQLSTATE; ELSE RAISE NOTICE 'FAIL 11e: %', SQLSTATE; END IF;
+    END;
+    BEGIN
+      INSERT INTO visits (user_id, place_id) VALUES (u1, p_x);
+      RAISE NOTICE 'FAIL 11f: aceptado';
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE = 'RB004' THEN RAISE NOTICE 'PASS 11f: %', SQLSTATE; ELSE RAISE NOTICE 'FAIL 11f: %', SQLSTATE; END IF;
+    END;
+    BEGIN
+      INSERT INTO visits (user_id, place_id, trip_id) VALUES (u1, p_cat, t_x);
+      RAISE NOTICE 'FAIL 11g: aceptado';
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE = 'RB004' THEN RAISE NOTICE 'PASS 11g: %', SQLSTATE; ELSE RAISE NOTICE 'FAIL 11g: %', SQLSTATE; END IF;
+    END;
+    INSERT INTO trip_items (trip_id, position, place_id) VALUES (t_a, 2, p_cat);
+    INSERT INTO trip_items (trip_id, position, route_id) VALUES (t_a, 3, r_c);
+    RAISE NOTICE 'PASS 11h: mismo usuario aceptado';
+  ELSE
+    RAISE NOTICE 'SKIP 11: u1 y u2 son iguales';
+  END IF;
+
+  -- 12. sin regresiones: la FK responde antes que el trigger; set null de visits.trip_id
+  BEGIN
+    INSERT INTO route_items (route_id, position, place_id) VALUES (r_c, 30, gen_random_uuid());
+    RAISE NOTICE 'FAIL 12a: lugar inexistente aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23503' THEN RAISE NOTICE 'PASS 12a: lugar inexistente (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 12a: %', SQLSTATE; END IF;
+  END;
+  INSERT INTO trips (user_id, name, destination_name, destination_lat, destination_lng) VALUES (u1, 'Viaje V', 'Valencia', 39.47, -0.37) RETURNING id INTO v_a;
+  INSERT INTO visits (user_id, place_id, trip_id) VALUES (u1, p_llo, v_a);
+  DELETE FROM trips WHERE id = v_a;
+  IF EXISTS (SELECT 1 FROM visits WHERE place_id = p_llo AND trip_id IS NULL) THEN
+    RAISE NOTICE 'PASS 12b: set null de visits.trip_id';
+  ELSE
+    RAISE NOTICE 'FAIL 12b: la visita no quedó con trip_id nulo';
+  END IF;
 END $$;
 
 ROLLBACK;

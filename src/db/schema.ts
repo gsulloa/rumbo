@@ -7,6 +7,9 @@
 // - Los únicos `(route_id, position)` y `(trip_id, position)` y el trigger de anidamiento de
 //   rutas viven en `drizzle/0001_route_constraints.sql`. No declararlos aquí: Drizzle no
 //   soporta `deferrable` en `unique()`.
+// - Los triggers de propiedad (RB004) y el advisory lock del anidamiento viven en
+//   drizzle/0002_owner_checks.sql. Con ellos la DB valida que las referencias cruzadas de las
+//   tablas hijas sean del mismo usuario.
 import { relations, sql } from "drizzle-orm";
 import {
   bigint,
