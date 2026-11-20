@@ -2,7 +2,8 @@ import "server-only";
 import { and, asc, eq, gte, ilike, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { guides, places, visits, type Bbox, type OsmType, type Place } from "@/db/schema";
+import { hasGuideExpr, visitedExpr } from "@/server/place-flags";
+import { places, type Bbox, type OsmType, type Place } from "@/db/schema";
 
 // Lecturas base del contrato de RB-1. Las demás unidades NO editan este archivo:
 // agregan sus funciones en su propio módulo de `src/server/`.
@@ -59,12 +60,8 @@ export async function listPlaces(
   userId: string,
   opts: ListPlacesOptions = {},
 ): Promise<PlaceListItem[]> {
-  const hasGuide = sql<boolean>`exists (select 1 from ${guides} where ${guides.placeId} = ${places.id} and ${guides.userId} = ${userId})`.mapWith(
-    Boolean,
-  );
-  const visited = sql<boolean>`exists (select 1 from ${visits} where ${visits.placeId} = ${places.id} and ${visits.userId} = ${userId} and ${visits.status} = 'visited')`.mapWith(
-    Boolean,
-  );
+  const hasGuide = hasGuideExpr(getDb(), userId);
+  const visited = visitedExpr(getDb(), userId);
 
   const conds = [eq(places.userId, userId)];
 
@@ -130,9 +127,7 @@ export async function findPlacesByOsmIds(
 
   const ids = [...new Set(refs.map((r) => r.osmId))];
   const wanted = new Set(refs.map((r) => `${r.osmType}/${r.osmId}`));
-  const hasGuide = sql<boolean>`exists (select 1 from ${guides} where ${guides.placeId} = ${places.id} and ${guides.userId} = ${userId})`.mapWith(
-    Boolean,
-  );
+  const hasGuide = hasGuideExpr(getDb(), userId);
 
   const rows = await getDb()
     .select({

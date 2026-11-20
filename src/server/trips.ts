@@ -2,7 +2,8 @@ import "server-only";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { guides, places, tripItems, trips, visits, type Bbox } from "@/db/schema";
+import { hasGuideExpr } from "@/server/place-flags";
+import { places, tripItems, trips, visits, type Bbox } from "@/db/schema";
 import { buildItinerary, type ItineraryPlace } from "@/lib/trip-itinerary";
 import type { LatLng } from "@/lib/map-types";
 import { flattenTrip, type RouteNode, type TripItemRef } from "@/lib/route-tree";
@@ -113,9 +114,7 @@ function routeIdsOf(items: readonly TripItemRef[]): string[] {
 }
 
 function placeColumns(db: Db, userId: string) {
-  const hasGuide = sql<boolean>`exists (select 1 from ${guides} where ${guides.placeId} = ${places.id} and ${guides.userId} = ${userId})`.mapWith(
-    Boolean,
-  );
+  const hasGuide = hasGuideExpr(db, userId);
   return db
     .select({
       id: places.id,
