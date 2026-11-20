@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, count, eq, ilike, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { guides, places, visits } from "@/db/schema";
+import { hasGuideExpr, visitedExpr } from "@/server/place-flags";
+import { places } from "@/db/schema";
 import type { PlaceListItem } from "@/server/places";
 import type { LibraryFilters } from "@/lib/library";
 
@@ -23,12 +24,8 @@ export async function getLibrary(
   filters: LibraryFilters,
 ): Promise<{ items: LibraryItem[]; stats: LibraryStats; truncated: boolean }> {
   const db = getDb();
-  const hasGuide = sql<boolean>`exists (select 1 from ${guides} where ${guides.placeId} = ${places.id} and ${guides.userId} = ${userId})`.mapWith(
-    Boolean,
-  );
-  const visited = sql<boolean>`exists (select 1 from ${visits} where ${visits.placeId} = ${places.id} and ${visits.userId} = ${userId} and ${visits.status} = 'visited')`.mapWith(
-    Boolean,
-  );
+  const hasGuide = hasGuideExpr(db, userId);
+  const visited = visitedExpr(db, userId);
 
   const conds = [eq(places.userId, userId)];
   if (filters.guide === "con") conds.push(sql`${hasGuide}`);

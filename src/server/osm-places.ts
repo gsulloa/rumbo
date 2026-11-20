@@ -1,7 +1,8 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { guides, places, type PlaceSource } from "@/db/schema";
+import { hasGuideExpr } from "@/server/place-flags";
+import { places, type PlaceSource } from "@/db/schema";
 import type { OsmPlaceMatch } from "@/server/places";
 import { osmElementUrl, osmSlug, visitMinutesFor, type OsmPlaceInput } from "@/lib/overpass";
 
@@ -43,9 +44,7 @@ export async function addOsmPlace(
     };
   }
 
-  const hasGuide = sql<boolean>`exists (select 1 from ${guides} where ${guides.placeId} = ${places.id} and ${guides.userId} = ${userId})`.mapWith(
-    Boolean,
-  );
+  const hasGuide = hasGuideExpr(db, userId);
   const existing = await db
     .select({ id: places.id, slug: places.slug, name: places.name, hasGuide })
     .from(places)

@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
+import { hasGuideExpr } from "@/server/place-flags";
 import { routeNestingErrorMessage } from "@/db/route-nesting";
-import { guides, places, routeItems, routes, tripItems, trips } from "@/db/schema";
+import { places, routeItems, routes, tripItems, trips } from "@/db/schema";
 import { estimateRouteMinutes } from "@/lib/duration";
 import { buildDraftGraph } from "@/lib/route-editor";
 import {
@@ -93,9 +94,13 @@ function isUuid(id: string): boolean {
 }
 
 function routesQuery(db: Db, userId: string) {
-  const usedInTrips = sql<number>`(select count(*) from ${tripItems} join ${trips} on ${trips.id} = ${tripItems.tripId} where ${tripItems.routeId} = ${routes.id} and ${trips.userId} = ${userId})`.mapWith(
-    Number,
-  );
+  // Subconsultas en campos del select: usar el query builder, no sql`` con columnas (ver #35).
+  const tripsUsing = db
+    .select({ n: count() })
+    .from(tripItems)
+    .innerJoin(trips, eq(trips.id, tripItems.tripId))
+    .where(and(eq(tripItems.routeId, routes.id), eq(trips.userId, userId)));
+  const usedInTrips = sql<number>`(${tripsUsing})`.mapWith(Number);
   return db
     .select({
       id: routes.id,
@@ -126,9 +131,7 @@ function itemsQuery(db: Db, userId: string) {
 }
 
 function placesQuery(db: Db, userId: string, scope: "referenced" | "all") {
-  const hasGuide = sql<boolean>`exists (select 1 from ${guides} where ${guides.placeId} = ${places.id} and ${guides.userId} = ${userId})`.mapWith(
-    Boolean,
-  );
+  const hasGuide = hasGuideExpr(db, userId);
   const base = db
     .select({
       id: places.id,
