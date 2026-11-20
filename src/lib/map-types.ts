@@ -18,6 +18,20 @@ export type MapLayerStyle = { color?: string };
  */
 export type MapLayer = { id: string; markers: MapMarker[]; style?: MapLayerStyle };
 export type FitTo = "markers" | "route" | { bbox: Bbox };
+/** Feature de un vector tile del mapa base, ya plano (sin tipos de maplibre). */
+export type BasemapFeature = {
+  id: number | string | undefined;
+  lng: number;
+  lat: number;
+  properties: Record<string, unknown>;
+};
+/** POIs del mapa base para una vista. `available=false`: la fuente no existe o falló. */
+export type BasemapPoiSnapshot = {
+  bbox: Bbox;
+  zoom: number;
+  available: boolean;
+  features: BasemapFeature[];
+};
 export type RumboMapProps = {
   /** Referencia estable (`useMemo`). */
   layers?: MapLayer[];
@@ -30,6 +44,8 @@ export type RumboMapProps = {
   fitKey?: string | number;
   /** Debounce de 400 ms tras moveend; 1 llamada por gesto. */
   onViewChange?: (view: MapView) => void;
+  /** Tras cada moveend (debounced) y con los tiles cargados: POIs turísticos del mapa base. */
+  onBasemapPois?: (snapshot: BasemapPoiSnapshot) => void;
   initialView?: { center: LatLng; zoom: number };
   /** Del wrapper externo (posicionado `absolute inset-0` por defecto). */
   className?: string;
