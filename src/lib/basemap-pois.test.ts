@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   decodeOmtFeatureId,
   mergeOsmPois,
+  notabilityOf,
+  pickProminent,
   omtTagsOf,
   parseBasemapPois,
 } from "./basemap-pois.ts";
@@ -112,4 +114,43 @@ test("parseBasemapPois prioriza cercanía al centro", () => {
   );
   assert.deepEqual(r.pois.map((p) => p.osmId), [11, 12]);
   assert.equal(r.truncated, true);
+});
+
+test("notabilityOf cuenta name:xx sin latin/nonlatin", () => {
+  assert.equal(
+    notabilityOf({
+      name: "X",
+      "name:en": "X",
+      "name:fr": "X",
+      "name:latin": "X",
+      "name:nonlatin": "",
+      name_en: "X",
+    }),
+    2,
+  );
+});
+
+test("pickProminent respeta umbral, máximo y orden", () => {
+  const pois = [
+    poi(1, { name: "b", notability: 4 }),
+    poi(2, { name: "a", notability: 4 }),
+    poi(3, { name: "c", notability: 2 }),
+    poi(4, { name: "d", notability: 9 }),
+    poi(5, { name: "e" }),
+  ];
+  assert.deepEqual([...pickProminent(pois)], ["node/4", "node/2", "node/1"]);
+  assert.deepEqual([...pickProminent(pois, 1)], ["node/4"]);
+});
+
+test("parseBasemapPois: un POI notorio lejano gana a uno cercano sin traducciones", () => {
+  const names = { "name:en": "a", "name:fr": "a", "name:de": "a", "name:it": "a", "name:pt": "a" };
+  const r = parseBasemapPois(
+    snap([
+      feat(101, { lng: -0.351, lat: 39.451 }, {}),
+      feat(111, { lng: -0.399, lat: 39.401 }, names),
+    ]),
+    1,
+  );
+  assert.deepEqual(r.pois.map((p) => p.osmId), [11]);
+  assert.equal(r.pois[0].notability, 5);
 });

@@ -72,6 +72,8 @@ export type OsmPoi = {
   lng: number;
   category: PlaceCategory | null;
   tags: OsmPoiTags;
+  /** Nº de traducciones name:xx del tile (proxy de notoriedad vía Wikidata). */
+  notability?: number;
 };
 
 export const OVERPASS_FILTERS = {

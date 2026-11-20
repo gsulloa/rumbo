@@ -27,6 +27,36 @@ export const BASEMAP_POI_FILTER = [
   ["in", ["get", "class"], ["literal", [...BASEMAP_POI_CLASSES]]],
 ] as const;
 
+export const EXPLORE_MIN_ZOOM = 12;
+export const BASEMAP_QUERY_MIN_ZOOM = 14;
+export const PROMINENT_MIN_NOTABILITY = 3;
+export const PROMINENT_MAX = 40;
+export const NOTABLE_SORT_MIN = 5;
+
+/** Claves `name:*` con string no vacío, excepto `name:latin` y `name:nonlatin`. */
+export function notabilityOf(props: Record<string, unknown>): number {
+  let n = 0;
+  for (const [k, v] of Object.entries(props)) {
+    if (!k.startsWith("name:") || k === "name:latin" || k === "name:nonlatin") continue;
+    if (typeof v === "string" && v.trim() !== "") n++;
+  }
+  return n;
+}
+
+/** osmPoiKey de los POIs más notorios (>= PROMINENT_MIN_NOTABILITY), máx. `max`. */
+export function pickProminent(pois: OsmPoi[], max = PROMINENT_MAX): Set<string> {
+  return new Set(
+    pois
+      .filter((p) => (p.notability ?? 0) >= PROMINENT_MIN_NOTABILITY)
+      .sort(
+        (a, b) =>
+          (b.notability ?? 0) - (a.notability ?? 0) || a.name.localeCompare(b.name, "es"),
+      )
+      .slice(0, max)
+      .map((p) => osmPoiKey(p.osmType, p.osmId)),
+  );
+}
+
 /** El id de feature de OpenMapTiles/planetiler es `osmId * 10 + tipo` (1 node, 2 way, 3 relation). */
 export function decodeOmtFeatureId(
   id: unknown,
@@ -73,7 +103,7 @@ export function omtTagsOf(cls: unknown, subclass: unknown): OsmPoiTags | null {
   }
 }
 
-/** Recorta a `limit` priorizando cercanía al centro del viewport; desempate por `rank` de OpenMapTiles y nombre. */
+/** Recorta a `limit` priorizando notorios (name:xx >= 5), luego cercanía al centro del viewport; desempate por `rank` de OpenMapTiles y nombre. */
 export function parseBasemapPois(
   snapshot: BasemapPoiSnapshot,
   limit = OSM_RESULT_LIMIT,
@@ -83,7 +113,7 @@ export function parseBasemapPois(
   const cLat = (s + n) / 2;
   const kx = Math.cos((cLat * Math.PI) / 180);
   const seen = new Set<string>();
-  const items: { poi: OsmPoi; rank: number; d2: number }[] = [];
+  const items: { poi: OsmPoi; rank: number; d2: number; notability: number }[] = [];
   for (const f of snapshot.features) {
     const ref = decodeOmtFeatureId(f.id);
     if (!ref) continue;
@@ -99,6 +129,7 @@ export function parseBasemapPois(
     const key = osmPoiKey(ref.osmType, ref.osmId);
     if (seen.has(key)) continue;
     seen.add(key);
+    const notability = notabilityOf(props);
     const tags = pickOsmTags({ ...base, name, "name:es": props["name:es"] });
     items.push({
       poi: {
@@ -109,13 +140,19 @@ export function parseBasemapPois(
         lng: f.lng,
         category: categoryOf(tags),
         tags,
+        notability,
       },
+      notability,
       rank: typeof props.rank === "number" ? props.rank : 999,
       d2: ((f.lng - cLng) * kx) ** 2 + (f.lat - cLat) ** 2,
     });
   }
   items.sort(
-    (a, b) => a.d2 - b.d2 || a.rank - b.rank || a.poi.name.localeCompare(b.poi.name, "es"),
+    (a, b) =>
+      Number(b.notability >= NOTABLE_SORT_MIN) - Number(a.notability >= NOTABLE_SORT_MIN) ||
+      a.d2 - b.d2 ||
+      a.rank - b.rank ||
+      a.poi.name.localeCompare(b.poi.name, "es"),
   );
   return { pois: items.slice(0, limit).map((i) => i.poi), truncated: items.length > limit };
 }
