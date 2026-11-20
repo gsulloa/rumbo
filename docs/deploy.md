@@ -199,12 +199,12 @@ Sin acceso a los schemas `drizzle` ni `neon_auth`. Toda tabla nueva que la app e
 1. **Migrar** (antes o después del merge):
 
    ```bash
-   vercel env pull .env.local --environment=production   # comprueba el host de DATABASE_URL_UNPOOLED
+   vercel env pull .env.local --environment=production   # comprueba el host de DATABASE_URL_UNPOOLED (deja URLs de producción en disco: bórralo o restaura tu `.env.local` al terminar el procedimiento)
    pnpm db:migrate
    psql "$DATABASE_URL_UNPOOLED" -c "select rolname, rolcanlogin from pg_roles where rolname='rumbo_app'"   # una fila, rolcanlogin = f
    ```
 
-2. **Contraseña** (texto plano: Neon no acepta hashes, así que no sirve `\password`). La contraseña viaja como variable de psql, no queda en el historial ni en el repo:
+2. **Contraseña** (Neon recomienda enviarla en texto plano; no uses `\password`). La contraseña viaja como variable de psql, no queda en el historial ni en el repo. Aun así, el `ALTER ROLE` llega al servidor con la contraseña en claro y podría registrarse en los logs del servidor; si sospechas exposición, rota la contraseña con el paso 8:
 
    ```bash
    PW=$(openssl rand -hex 24)
