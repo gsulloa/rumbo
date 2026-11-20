@@ -21,7 +21,7 @@ export async function addOsmPlaceToLibrary(input: unknown): Promise<AddOsmPlaceA
     return {
       ok: false,
       error:
-        e instanceof Error && e.message.startsWith("Ya tienes")
+        e instanceof Error && e.message.startsWith("Ya existe")
           ? e.message
           : "No se pudo agregar el lugar. Intenta de nuevo.",
     };

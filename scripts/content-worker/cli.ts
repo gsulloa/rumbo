@@ -27,7 +27,7 @@ async function main(argv: string[]): Promise<number> {
     // .env.local es opcional
   }
 
-  const parsed = parseWorkerCli(argv, process.env);
+  const parsed = parseWorkerCli(argv);
   if (parsed.kind === "help") {
     console.log(HELP_TEXT);
     return 0;
@@ -59,7 +59,7 @@ async function main(argv: string[]): Promise<number> {
     case "show":
       return runShow(ctx, cmd);
     case "stats":
-      return runStats(ctx, cmd);
+      return runStats(ctx);
     case "claim":
     case "done":
     case "fail":

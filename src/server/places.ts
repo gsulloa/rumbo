@@ -1,13 +1,14 @@
 import "server-only";
-import { and, asc, eq, gte, ilike, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, ilike, inArray, lte, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { hasGuideExpr, visitedExpr } from "@/server/place-flags";
+import { hasGuideExpr, savedExpr, visitedExpr } from "@/server/place-flags";
 import { places, type Bbox, type OsmType, type Place } from "@/db/schema";
 
 // Lecturas base del contrato de RB-1. Las demás unidades NO editan este archivo:
 // agregan sus funciones en su propio módulo de `src/server/`.
 // `userId` siempre viene de `requireUser()` en el llamador, nunca del cliente.
+// `places` es catálogo común (sin filtro de usuario); lo personal (`visited`, `saved`) filtra por user_id.
 
 export type ListPlacesOptions = {
   /** [west, south, east, north] */
@@ -35,7 +36,7 @@ export type PlaceListItem = Pick<
   | "origin"
   | "osmType"
   | "osmId"
-> & { hasGuide: boolean; visited: boolean };
+> & { hasGuide: boolean; visited: boolean; saved: boolean };
 
 export type OsmRef = { osmType: OsmType; osmId: number };
 export type OsmPlaceMatch = {
@@ -45,6 +46,7 @@ export type OsmPlaceMatch = {
   osmType: OsmType;
   osmId: number;
   hasGuide: boolean;
+  saved: boolean;
 };
 
 function escapeLike(value: string): string {
@@ -60,10 +62,10 @@ export async function listPlaces(
   userId: string,
   opts: ListPlacesOptions = {},
 ): Promise<PlaceListItem[]> {
-  const hasGuide = hasGuideExpr(getDb(), userId);
+  const hasGuide = hasGuideExpr(getDb());
   const visited = visitedExpr(getDb(), userId);
 
-  const conds = [eq(places.userId, userId)];
+  const conds: SQL[] = [];
 
   if (opts.bbox) {
     const [west, south, east, north] = opts.bbox;
@@ -101,19 +103,21 @@ export async function listPlaces(
       osmId: places.osmId,
       hasGuide,
       visited,
+      saved: savedExpr(getDb(), userId),
     })
     .from(places)
-    .where(and(...conds))
+    .where(conds.length ? and(...conds) : undefined)
     .orderBy(asc(places.name), asc(places.id))
     .limit(clampLimit(opts.limit));
 }
 
-export async function getPlaceById(userId: string, id: string): Promise<Place | null> {
+/** Lugar del catálogo por id (solo lectura; sin llamadores hoy, se conserva por contrato). */
+export async function getPlaceById(id: string): Promise<Place | null> {
   if (!z.uuid().safeParse(id).success) return null;
   const rows = await getDb()
     .select()
     .from(places)
-    .where(and(eq(places.id, id), eq(places.userId, userId)))
+    .where(eq(places.id, id))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -127,7 +131,7 @@ export async function findPlacesByOsmIds(
 
   const ids = [...new Set(refs.map((r) => r.osmId))];
   const wanted = new Set(refs.map((r) => `${r.osmType}/${r.osmId}`));
-  const hasGuide = hasGuideExpr(getDb(), userId);
+  const hasGuide = hasGuideExpr(getDb());
 
   const rows = await getDb()
     .select({
@@ -137,9 +141,10 @@ export async function findPlacesByOsmIds(
       osmType: places.osmType,
       osmId: places.osmId,
       hasGuide,
+      saved: savedExpr(getDb(), userId),
     })
     .from(places)
-    .where(and(eq(places.userId, userId), inArray(places.osmId, ids)));
+    .where(inArray(places.osmId, ids));
 
   const matches: OsmPlaceMatch[] = [];
   for (const row of rows) {

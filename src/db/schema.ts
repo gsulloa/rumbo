@@ -1,18 +1,21 @@
-// Schema de dominio de Rumbo (9 tablas en `public`).
+// Schema de dominio de Rumbo (10 tablas en `public`).
 //
 // Convenciones:
-// - Toda tabla raíz lleva `user_id uuid not null` → `neon_auth.user(id)` on delete cascade.
-//   Las tablas hijas (`guide_audios`, `route_items`, `trip_items`) heredan el dueño del padre.
+// - Catálogo común (lo escribe solo el worker/importador; lo lee todo usuario autenticado):
+//   `places`, `guides`, `guide_audios` y `routes` con `user_id NULL` (rutas curadas) + sus `route_items`.
+//   Estas tablas NO llevan `user_id` (salvo `routes`, nullable).
+// - Personal (aislado por usuario, `user_id` → `neon_auth.user(id)` on delete cascade):
+//   `user_places` (biblioteca), `routes` con `user_id`, `trips`, `trip_items`, `visits`, `content_requests`.
+//   Las tablas hijas (`route_items`, `trip_items`) heredan el dueño del padre.
 // - `neon_auth.user` NO se exporta desde aquí (ver src/db/neon-auth.ts): la gestiona Neon Auth.
 // - Los únicos `(route_id, position)` y `(trip_id, position)` y el trigger de anidamiento de
 //   rutas viven en `drizzle/0001_route_constraints.sql`. No declararlos aquí: Drizzle no
 //   soporta `deferrable` en `unique()`.
-// - Los triggers de propiedad (RB004) y el advisory lock del anidamiento viven en
-//   drizzle/0002_owner_checks.sql. Con ellos la DB valida que las referencias cruzadas de las
-//   tablas hijas sean del mismo usuario.
+// - Los triggers vigentes (anidamiento RB001-RB003, propiedad RB004) están en
+//   `drizzle/0007_global_catalog.sql`.
 // - guides.stop_position: NULL = guía general (única por lugar e idioma); >= 1 = punto interno (#53).
-// - content_requests (#67): solicitudes de contenido; el trigger de propiedad vive en drizzle/0006_content_requests_owner.sql.
-// - origin = 'wikipedia' exige wikidata_id (QID); único parcial (user_id, wikidata_id) (#49).
+// - content_requests (#67): solicitudes de contenido; abierta única por (place_id, kind) (#80).
+// - origin = 'wikipedia' exige wikidata_id (QID); único global parcial (wikidata_id) (#49, #80).
 import { relations, sql } from "drizzle-orm";
 import {
   bigint,
@@ -23,6 +26,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -66,7 +70,6 @@ export const places = pgTable(
   "places",
   {
     id: id(),
-    userId: userId(),
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     summary: text("summary"),
@@ -89,14 +92,14 @@ export const places = pgTable(
     ...timestamps(),
   },
   (t) => [
-    unique("places_user_slug_unique").on(t.userId, t.slug),
-    uniqueIndex("places_user_osm_unique")
-      .on(t.userId, t.osmType, t.osmId)
+    unique("places_slug_unique").on(t.slug),
+    uniqueIndex("places_osm_unique")
+      .on(t.osmType, t.osmId)
       .where(sql`${t.osmId} is not null`),
-    uniqueIndex("places_user_wikidata_unique")
-      .on(t.userId, t.wikidataId)
+    uniqueIndex("places_wikidata_unique")
+      .on(t.wikidataId)
       .where(sql`${t.wikidataId} is not null`),
-    index("places_user_lat_lng_idx").on(t.userId, t.lat, t.lng),
+    index("places_lat_lng_idx").on(t.lat, t.lng),
     check("places_lat_range", sql`${t.lat} between -90 and 90`),
     check("places_lng_range", sql`${t.lng} between -180 and 180`),
     check("places_visit_minutes_range", sql`${t.estimatedVisitMinutes} between 1 and 600`),
@@ -112,11 +115,22 @@ export const places = pgTable(
   ],
 );
 
+export const userPlaces = pgTable(
+  "user_places",
+  {
+    userId: userId(),
+    placeId: uuid("place_id")
+      .notNull()
+      .references(() => places.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "user_places_pk", columns: [t.userId, t.placeId] })],
+);
+
 export const guides = pgTable(
   "guides",
   {
     id: id(),
-    userId: userId(),
     placeId: uuid("place_id")
       .notNull()
       .references(() => places.id, { onDelete: "cascade" }),
@@ -135,12 +149,12 @@ export const guides = pgTable(
     ...timestamps(),
   },
   (t) => [
-    unique("guides_user_slug_unique").on(t.userId, t.slug),
+    unique("guides_slug_unique").on(t.slug),
     uniqueIndex("guides_place_language_overview_unique")
       .on(t.placeId, t.language)
       .where(sql`${t.stopPosition} is null`),
     check("guides_stop_position_min", sql`${t.stopPosition} >= 1`),
-    index("guides_user_place_idx").on(t.userId, t.placeId),
+    index("guides_place_idx").on(t.placeId),
     check("guides_content_version_min", sql`${t.contentVersion} >= 1`),
     check("guides_slug_format", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
   ],
@@ -171,7 +185,8 @@ export const routes = pgTable(
   "routes",
   {
     id: id(),
-    userId: userId(),
+    // NULL = ruta curada del catálogo (solo worker/importador); con valor = ruta propia.
+    userId: uuid("user_id").references(() => neonAuthUser.id, { onDelete: "cascade" }),
     slug: text("slug"),
     name: text("name").notNull(),
     description: text("description"),
@@ -179,11 +194,12 @@ export const routes = pgTable(
     ...timestamps(),
   },
   (t) => [
-    uniqueIndex("routes_user_slug_unique")
-      .on(t.userId, t.slug)
+    uniqueIndex("routes_slug_unique")
+      .on(t.slug)
       .where(sql`${t.slug} is not null`),
     index("routes_user_updated_idx").on(t.userId, t.updatedAt),
     check("routes_slug_format", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+    check("routes_catalog_slug", sql`(${t.userId} is null) = (${t.slug} is not null)`),
   ],
 );
 
@@ -298,7 +314,7 @@ export const contentRequests = pgTable(
   },
   (t) => [
     uniqueIndex("content_requests_open_place_unique")
-      .on(t.userId, t.placeId, t.kind)
+      .on(t.placeId, t.kind)
       .where(sql`${t.kind} <> 'audio' and ${t.status} in ('pending', 'in_progress')`),
     uniqueIndex("content_requests_open_audio_unique")
       .on(t.guideId)
@@ -312,8 +328,13 @@ export const contentRequests = pgTable(
 
 export const placesRelations = relations(places, ({ many }) => ({
   guides: many(guides),
+  userPlaces: many(userPlaces),
   visits: many(visits),
   contentRequests: many(contentRequests),
+}));
+
+export const userPlacesRelations = relations(userPlaces, ({ one }) => ({
+  place: one(places, { fields: [userPlaces.placeId], references: [places.id] }),
 }));
 
 export const guidesRelations = relations(guides, ({ one, many }) => ({
@@ -368,6 +389,7 @@ export const contentRequestsRelations = relations(contentRequests, ({ one }) => 
 
 export type Place = typeof places.$inferSelect;
 export type NewPlace = typeof places.$inferInsert;
+export type UserPlace = typeof userPlaces.$inferSelect;
 export type Guide = typeof guides.$inferSelect;
 export type NewGuide = typeof guides.$inferInsert;
 export type GuideAudio = typeof guideAudios.$inferSelect;

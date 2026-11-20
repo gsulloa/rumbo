@@ -6,7 +6,8 @@ import { guideAudios, guides, trips, type AudioVariant } from "@/db/schema";
 import { getTripDetail, type TripDetail } from "@/server/trips";
 import { listVisits, type RunVisit } from "@/server/visits";
 
-// `userId` siempre viene de `requireUser()`.
+// `userId` siempre viene de `requireUser()`. Las guías son catálogo común; los `placeIds` salen de
+// getTripDetail(userId, …), que ya valida el viaje por usuario.
 
 export type RunGuide = {
   guideId: string;
@@ -43,11 +44,7 @@ export async function getTripRun(userId: string, tripId: string): Promise<TripRu
   const guideMap: Record<string, RunGuide> = {};
   if (placeIds.length > 0) {
     const rows = await db.query.guides.findMany({
-      where: and(
-        eq(guides.userId, userId),
-        inArray(guides.placeId, placeIds),
-        isNull(guides.stopPosition),
-      ),
+      where: and(inArray(guides.placeId, placeIds), isNull(guides.stopPosition)),
       columns: {
         id: true,
         placeId: true,

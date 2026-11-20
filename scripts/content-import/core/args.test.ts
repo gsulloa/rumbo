@@ -11,22 +11,21 @@ function usageError(argv: string[]) {
 }
 
 describe("parseCli", () => {
-  it("help sin email", () => {
+  it("help", () => {
     assert.deepEqual(parseCli(["--help"]), { kind: "help" });
     assert.deepEqual(parseCli(["-h"]), { kind: "help" });
   });
 
-  it("falta email", () => usageError([]));
-  it("falta dir", () => usageError(["--email", "a@b.cl"]));
-  it("email inválido", () => usageError(["--email", "no-es-email", "--dir", "/tmp/c"]));
-  it("flag desconocido", () => usageError(["--email", "a@b.cl", "--dir", "/tmp/c", "--nope"]));
-  it("only con slug inválido", () => usageError(["--email", "a@b.cl", "--dir", "/tmp/c", "--only", "No Valido"]));
+  it("falta dir", () => usageError([]));
+  it("rechaza --email", () => usageError(["--email", "a@b.cl", "--dir", "/tmp/c"]));
+  it("rechaza --email=", () => usageError(["--email=a@b.cl", "--dir", "/tmp/c"]));
+  it("flag desconocido", () => usageError(["--dir", "/tmp/c", "--nope"]));
+  it("only con slug inválido", () => usageError(["--dir", "/tmp/c", "--only", "No Valido"]));
 
   it("defaults", () => {
-    assert.deepEqual(parseCli(["--email", "a@b.cl", "--dir", "/tmp/c"]), {
+    assert.deepEqual(parseCli(["--dir", "/tmp/c"]), {
       kind: "run",
       args: {
-        email: "a@b.cl",
         dir: "/tmp/c",
         only: null,
         commit: false,
@@ -40,13 +39,12 @@ describe("parseCli", () => {
   it("todos los flags", () => {
     assert.deepEqual(
       parseCli([
-        "--email", "a@b.cl", "--dir", "/tmp/x", "--only", "mi-ruta",
+        "--dir", "/tmp/x", "--only", "mi-ruta",
         "--commit", "--skip-audio", "--skip-routes", "--force",
       ]),
       {
         kind: "run",
         args: {
-          email: "a@b.cl",
           dir: "/tmp/x",
           only: "mi-ruta",
           commit: true,

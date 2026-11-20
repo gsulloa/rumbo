@@ -75,7 +75,8 @@ export function WikiHighlightSheet({
     });
   }
 
-  const inTrip = saved ? hasItem("place", saved.id) : false;
+  const inLibrary = saved?.saved ? saved : null;
+  const inTrip = inLibrary ? hasItem("place", inLibrary.id) : false;
 
   return (
     <div className="flex flex-col gap-3">
@@ -83,7 +84,7 @@ export function WikiHighlightSheet({
         <h2 className="pr-8 text-lg font-semibold">{wikiLabel(place.title)}</h2>
         <p className="text-sm text-muted-foreground">
           {saved
-            ? `En tu biblioteca · ${saved.hasGuide ? "Con audioguía" : "Sin audioguía"}`
+            ? `${saved.saved ? "En tu biblioteca" : "En el catálogo"} · ${saved.hasGuide ? "Con audioguía" : "Sin audioguía"}`
             : osmChecked
               ? "Destacado de Wikipedia. No está en OpenStreetMap; puedes agregarlo a tu biblioteca con su nombre y ubicación."
               : "Destacado de Wikipedia. Acércate para ver el lugar en OpenStreetMap y agregarlo a tu biblioteca."}
@@ -106,11 +107,11 @@ export function WikiHighlightSheet({
         </a>
       </div>
       {osmChecked ? (
-        saved ? (
+        inLibrary ? (
           <>
             <Button
               disabled={inTrip}
-              onClick={() => addItem({ kind: "place", id: saved.id, name: saved.name })}
+              onClick={() => addItem({ kind: "place", id: inLibrary.id, name: inLibrary.name })}
             >
               {inTrip ? (
                 <>
@@ -123,9 +124,9 @@ export function WikiHighlightSheet({
               )}
             </Button>
             <PlaceRequestsLoader
-              key={saved.id}
-              placeId={saved.id}
-              guideJustRequested={requestedId === saved.id}
+              key={inLibrary.id}
+              placeId={inLibrary.id}
+              guideJustRequested={requestedId === inLibrary.id}
             />
           </>
         ) : place.wikidata ? (

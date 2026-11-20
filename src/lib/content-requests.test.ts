@@ -37,8 +37,8 @@ test("cursor: valores inválidos dan null", () => {
 
 test("openRequestFor", () => {
   const open: OpenRequest[] = [
-    { id: "1", kind: "audio", guideId: "g1", status: "pending" },
-    { id: "2", kind: "guide", guideId: null, status: "in_progress" },
+    { id: "1", kind: "audio", guideId: "g1", status: "pending", mine: true },
+    { id: "2", kind: "guide", guideId: null, status: "in_progress", mine: true },
   ];
   assert.equal(openRequestFor(open, "audio", "g1")?.id, "1");
   assert.equal(openRequestFor(open, "audio", "g2"), null);
@@ -96,8 +96,8 @@ test("mapRequestOptions: con guía al día y con puntos", () => {
 
 test("mapRequestOptions: solicitud abierta", () => {
   const open: OpenRequest[] = [
-    { id: "1", kind: "guide", guideId: null, status: "in_progress" },
-    { id: "2", kind: "audio", guideId: "otra", status: "pending" },
+    { id: "1", kind: "guide", guideId: null, status: "in_progress", mine: true },
+    { id: "2", kind: "audio", guideId: "otra", status: "pending", mine: true },
   ];
   const o = mapRequestOptions(state({ guideId: "g1", needsAudio: true, openRequests: open }));
   assert.equal(o.find((x) => x.kind === "guide")?.open?.status, "in_progress");

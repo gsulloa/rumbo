@@ -1,22 +1,22 @@
 import "server-only";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
-import { guides, places, visits } from "@/db/schema";
+import { guides, places, userPlaces, visits } from "@/db/schema";
 
 type Db = ReturnType<typeof getDb>;
 
 // Subconsultas en campos del select: usar el query builder, no sql`` con columnas.
 // Drizzle no califica columnas de sql`` en selects de una sola tabla (ver #35).
-// `userId` viene de `requireUser()`; las subconsultas filtran por user_id.
+// `userId` viene de `requireUser()`. `hasGuideExpr` es de catálogo (sin usuario); `visitedExpr` y
+// `savedExpr` son personales y filtran por user_id.
 
-export function hasGuideExpr(db: Db, userId: string) {
+export function hasGuideExpr(db: Db) {
   const guideOfPlace = db
     .select({ one: sql`1` })
     .from(guides)
     .where(
       and(
         eq(guides.placeId, places.id),
-        eq(guides.userId, userId),
         isNull(guides.stopPosition),
       ),
     );
@@ -35,4 +35,12 @@ export function visitedExpr(db: Db, userId: string) {
       ),
     );
   return sql<boolean>`${exists(visitOfPlace)}`.mapWith(Boolean);
+}
+
+export function savedExpr(db: Db, userId: string) {
+  const savedByUser = db
+    .select({ one: sql`1` })
+    .from(userPlaces)
+    .where(and(eq(userPlaces.placeId, places.id), eq(userPlaces.userId, userId)));
+  return sql<boolean>`${exists(savedByUser)}`.mapWith(Boolean);
 }

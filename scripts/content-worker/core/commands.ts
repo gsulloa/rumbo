@@ -4,7 +4,7 @@ import { routeNestingErrorMessage } from "../../../src/db/route-nesting.ts";
 import { formatContentErrors } from "../../../src/lib/content/common.ts";
 import { connectScriptDb, type ScriptDb } from "../../content-import/core/db.ts";
 import { errorText } from "../../content-import/core/errors.ts";
-import { findUserIdByEmail, loadSnapshot } from "../../content-import/core/repo.ts";
+import { loadSnapshot } from "../../content-import/core/repo.ts";
 import type { WorkerCommand } from "./args.ts";
 import { commitGuideApply } from "./apply-commit.ts";
 import { planGuideApply, readGuideFiles } from "./apply.ts";
@@ -38,23 +38,11 @@ export type WorkerContext = {
 
 type Command<N extends WorkerCommand["name"]> = Extract<WorkerCommand, { name: N }>;
 
-const NO_USER = (email: string) =>
-  `Error: no existe un usuario con el email ${email}. Inicia sesión una vez en la app.`;
-
-/** Abre una conexión corta, resuelve el usuario y la cierra al terminar. */
-async function withUser<T>(
-  ctx: WorkerContext,
-  email: string,
-  fn: (db: ScriptDb, userId: string) => Promise<T>,
-): Promise<T | number> {
+/** Abre una conexión corta, ejecuta `fn` sobre el catálogo común y la cierra al terminar. */
+async function withDb<T>(ctx: WorkerContext, fn: (db: ScriptDb) => Promise<T>): Promise<T> {
   const { db, close } = connectScriptDb(ctx.url);
   try {
-    const userId = await findUserIdByEmail(db, email);
-    if (!userId) {
-      console.error(NO_USER(email));
-      return 3;
-    }
-    return await fn(db, userId);
+    return await fn(db);
   } finally {
     await close();
   }
@@ -63,14 +51,14 @@ async function withUser<T>(
 const printJson = (value: unknown) => console.log(JSON.stringify(value, null, 2));
 
 export async function runQueue(ctx: WorkerContext, cmd: Command<"queue">): Promise<number> {
-  return withUser(ctx, cmd.email, async (db, userId) => {
+  return withDb(ctx, async (db) => {
     const limit = cmd.count ? 200 : cmd.limit;
-    const requests = await listOpenRequests(db, userId, { limit });
+    const requests = await listOpenRequests(db, { limit });
     const placesWithoutGuide = cmd.backfill
-      ? await listPlacesWithoutGuide(db, userId, { limit })
+      ? await listPlacesWithoutGuide(db, { limit })
       : [];
     const guidesNeedingAudio = cmd.backfill
-      ? (await listGuidesNeedingAudio(db, userId, { limit })).map((g) => ({
+      ? (await listGuidesNeedingAudio(db, { limit })).map((g) => ({
           slug: g.guideSlug,
           placeSlug: g.placeSlug,
           title: g.title,
@@ -100,8 +88,8 @@ export async function runQueue(ctx: WorkerContext, cmd: Command<"queue">): Promi
 }
 
 export async function runShow(ctx: WorkerContext, cmd: Command<"show">): Promise<number> {
-  return withUser(ctx, cmd.email, async (db, userId) => {
-    const place = await getPlaceForShow(db, userId, cmd.place);
+  return withDb(ctx, async (db) => {
+    const place = await getPlaceForShow(db, cmd.place);
     if (!place) {
       console.error(`Error: No existe el lugar '${cmd.place}'`);
       return 2;
@@ -111,9 +99,9 @@ export async function runShow(ctx: WorkerContext, cmd: Command<"show">): Promise
   });
 }
 
-export async function runStats(ctx: WorkerContext, cmd: Command<"stats">): Promise<number> {
-  return withUser(ctx, cmd.email, async (db, userId) => {
-    printJson(await loadStats(db, userId));
+export async function runStats(ctx: WorkerContext): Promise<number> {
+  return withDb(ctx, async (db) => {
+    printJson(await loadStats(db));
     return 0;
   });
 }
@@ -122,8 +110,8 @@ export async function runTransition(
   ctx: WorkerContext,
   cmd: Command<"claim" | "done" | "fail">,
 ): Promise<number> {
-  return withUser(ctx, cmd.email, async (db, userId) => {
-    const req = await getRequest(db, userId, cmd.id);
+  return withDb(ctx, async (db) => {
+    const req = await getRequest(db, cmd.id);
     if (!req) {
       console.error(`Error: No existe la solicitud ${cmd.id}`);
       return 2;
@@ -136,9 +124,9 @@ export async function runTransition(
     }
     const reason = cmd.name === "fail" ? cmd.reason : "";
     const ok = await db.transaction((tx) => {
-      if (cmd.name === "claim") return claimRequest(tx, userId, cmd.id);
-      if (cmd.name === "done") return completeRequest(tx, userId, cmd.id);
-      return failRequest(tx, userId, cmd.id, reason);
+      if (cmd.name === "claim") return claimRequest(tx, cmd.id);
+      if (cmd.name === "done") return completeRequest(tx, cmd.id);
+      return failRequest(tx, cmd.id, reason);
     });
     if (!ok) {
       console.error(`Error: La solicitud está en estado ${req.status}`);
@@ -159,11 +147,11 @@ export async function runApplyGuide(
     return 1;
   }
   const { inputs } = read;
-  return withUser(ctx, cmd.email, async (db, userId) => {
-    const snapshot = await loadSnapshot(db, userId);
+  return withDb(ctx, async (db) => {
+    const snapshot = await loadSnapshot(db);
 
     if (cmd.request) {
-      const req = await getRequest(db, userId, cmd.request);
+      const req = await getRequest(db, cmd.request);
       const problem = (() => {
         if (!req) return `No existe la solicitud ${cmd.request}`;
         if (req.status !== "pending" && req.status !== "in_progress") {
@@ -197,7 +185,7 @@ export async function runApplyGuide(
 
     let result;
     try {
-      result = await commitGuideApply(db, userId, steps, cmd.request);
+      result = await commitGuideApply(db, steps, cmd.request);
     } catch (err) {
       console.error(`Error al escribir: ${routeNestingErrorMessage(err) ?? errorText(err)}`);
       return 4;
@@ -226,7 +214,6 @@ async function executeAudio(
     previewDir: string | null;
     voice: string;
     device: "cpu" | "mps";
-    userId: string;
   },
 ): Promise<number> {
   if (!opts.commit && !opts.previewDir) {
@@ -237,7 +224,6 @@ async function executeAudio(
   try {
     result = await generateAndStore({
       url: ctx.url,
-      userId: opts.userId,
       entries,
       workDir: ctx.workDir,
       previewDir: opts.previewDir,
@@ -256,7 +242,7 @@ async function executeAudio(
       const { db, close } = connectScriptDb(ctx.url);
       try {
         await db.transaction(async (tx) => {
-          for (const id of requestIds) await failRequest(tx, opts.userId, id, reason);
+          for (const id of requestIds) await failRequest(tx, id, reason);
         });
       } catch (e) {
         ctx.log(`No se pudo marcar la solicitud como failed: ${errorText(e)}`);
@@ -284,12 +270,12 @@ export async function runAudio(ctx: WorkerContext, cmd: Command<"audio">): Promi
       return 2;
     }
   }
-  type Prepared = { entries: AudioPlanEntry[]; userId: string };
-  const prepared = await withUser<Prepared | number>(ctx, cmd.email, async (db, userId) => {
+  type Prepared = { entries: AudioPlanEntry[] };
+  const prepared = await withDb<Prepared | number>(ctx, async (db) => {
     let rows;
     let requestId: string | null = null;
     if (cmd.request) {
-      const req = await getRequest(db, userId, cmd.request);
+      const req = await getRequest(db, cmd.request);
       if (!req) {
         console.error(`Error: No existe la solicitud ${cmd.request}`);
         return 2;
@@ -303,18 +289,18 @@ export async function runAudio(ctx: WorkerContext, cmd: Command<"audio">): Promi
         return 1;
       }
       requestId = req.id;
-      rows = await listGuideAudioRows(db, userId, { guideIds: [req.guideId] });
+      rows = await listGuideAudioRows(db, { guideIds: [req.guideId] });
     } else if (cmd.target) {
-      rows = await listGuideAudioRows(db, userId, { guideSlug: cmd.target });
-      if (rows.length === 0) rows = await listGuideAudioRows(db, userId, { placeSlug: cmd.target });
+      rows = await listGuideAudioRows(db, { guideSlug: cmd.target });
+      if (rows.length === 0) rows = await listGuideAudioRows(db, { placeSlug: cmd.target });
       if (rows.length === 0) {
         console.error(`Error: No existe la guía o el lugar '${cmd.target}'`);
         return 2;
       }
     } else {
       rows = cmd.missing && !cmd.force
-        ? await listGuideAudioRows(db, userId, { needingAudio: true, limit: cmd.limit })
-        : await listGuideAudioRows(db, userId, {});
+        ? await listGuideAudioRows(db, { needingAudio: true, limit: cmd.limit })
+        : await listGuideAudioRows(db, {});
     }
 
     const withJobs = rows
@@ -330,9 +316,9 @@ export async function runAudio(ctx: WorkerContext, cmd: Command<"audio">): Promi
       return 2;
     }
     if (cmd.commit && requestId) {
-      const claimed = await db.transaction((tx) => claimRequest(tx, userId, requestId!));
+      const claimed = await db.transaction((tx) => claimRequest(tx, requestId!));
       if (!claimed) {
-        const again = await getRequest(db, userId, requestId);
+        const again = await getRequest(db, requestId);
         console.error(`Error: La solicitud está en estado ${again?.status ?? "desconocido"}`);
         return 1;
       }
@@ -340,11 +326,11 @@ export async function runAudio(ctx: WorkerContext, cmd: Command<"audio">): Promi
     if (entries.length === 0) {
       ctx.log("Nada que generar: el audio está al día");
       if (cmd.commit && requestId) {
-        await db.transaction((tx) => completeRequest(tx, userId, requestId!));
+        await db.transaction((tx) => completeRequest(tx, requestId!));
       }
       return 0;
     }
-    return { entries, userId };
+    return { entries };
   });
   if (typeof prepared === "number") return prepared;
   if (!prepared.entries.length) return 0;
@@ -353,20 +339,19 @@ export async function runAudio(ctx: WorkerContext, cmd: Command<"audio">): Promi
     previewDir: cmd.previewDir,
     voice: cmd.voice,
     device: cmd.device,
-    userId: prepared.userId,
   });
 }
 
 export async function runRun(ctx: WorkerContext, cmd: Command<"run">): Promise<number> {
-  type Prepared = { entries: AudioPlanEntry[]; pendingText: number; userId: string };
-  const prepared = await withUser<Prepared | number>(ctx, cmd.email, async (db, userId) => {
-    const reqs = await listOpenRequests(db, userId, { limit: cmd.limit, kinds: ["audio"] });
-    const textRequests = await listOpenRequests(db, userId, {
+  type Prepared = { entries: AudioPlanEntry[]; pendingText: number };
+  const prepared = await withDb<Prepared | number>(ctx, async (db) => {
+    const reqs = await listOpenRequests(db, { limit: cmd.limit, kinds: ["audio"] });
+    const textRequests = await listOpenRequests(db, {
       limit: 200,
       kinds: ["guide", "stops"],
     });
     const guideIds = reqs.map((r) => r.guideId).filter((g): g is string => g !== null);
-    const rows = await listGuideAudioRows(db, userId, { guideIds });
+    const rows = await listGuideAudioRows(db, { guideIds });
     const jobsByGuide = new Map(rows.map((r) => [r.guideId, audioJobsFor(r, { force: false })]));
 
     const withWork = reqs.filter((r) => (jobsByGuide.get(r.guideId ?? "")?.length ?? 0) > 0);
@@ -379,19 +364,19 @@ export async function runRun(ctx: WorkerContext, cmd: Command<"run">): Promise<n
     if (cmd.commit) {
       active = [];
       for (const r of reqs) {
-        if (await db.transaction((tx) => claimRequest(tx, userId, r.id))) active.push(r);
+        if (await db.transaction((tx) => claimRequest(tx, r.id))) active.push(r);
       }
     }
     const entries: AudioPlanEntry[] = [];
     for (const r of active) {
       const jobs = jobsByGuide.get(r.guideId ?? "") ?? [];
       if (jobs.length === 0) {
-        if (cmd.commit) await db.transaction((tx) => completeRequest(tx, userId, r.id));
+        if (cmd.commit) await db.transaction((tx) => completeRequest(tx, r.id));
         continue;
       }
       for (const job of jobs) entries.push({ job, requestIds: [r.id] });
     }
-    return { entries, pendingText: textRequests.length, userId };
+    return { entries, pendingText: textRequests.length };
   });
   if (typeof prepared === "number") return prepared;
 
@@ -404,8 +389,7 @@ export async function runRun(ctx: WorkerContext, cmd: Command<"run">): Promise<n
       previewDir: null,
       voice: cmd.voice,
       device: cmd.device,
-      userId: prepared.userId,
-    });
+      });
   }
   if (prepared.pendingText > 0) {
     ctx.log(

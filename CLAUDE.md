@@ -16,7 +16,9 @@ issue de orquestación del MVP, no en el setup):
   desde la app (`/solicitudes`) y los completa en local el worker `pnpm content-worker`, con un
   agente Claude Code para el texto y Kokoro para el audio. El repo no contiene textos ni audios de
   guías.
-- Login con Google (Neon Auth). Datos aislados por usuario: cada usuario ve solo lo suyo.
+- Login con Google (Neon Auth). **Catálogo común:** lugares, guías, audios y rutas curadas los ve
+  todo usuario autenticado y solo los escribe el worker/importador offline. **Datos personales**
+  (biblioteca de lugares guardados, rutas propias, viajes, visitas, solicitudes) aislados por usuario.
 
 **IA y TTS fuera del runtime:** los textos y audios de las audioguías se generan offline (fuera
 de la app, en la máquina local con el worker de contenido) y se escriben en la DB y en Vercel Blob. La app nunca llama a LLMs ni a servicios de
@@ -127,12 +129,22 @@ Una rama por issue (`feat/<issue>-<slug>`) desde `main`; nunca commitear en `mai
 
 ## Seguridad
 
-- Todo acceso a datos pasa por funciones en `src/server/*` que **reciben el `userId`
-  obtenido de `requireUser()`**, nunca del cliente (params, body, formData, cookies
-  propias).
-- **Toda query filtra por `user_id`.** Las referencias (lugar, ruta, audio) se validan
-  como pertenecientes al mismo usuario.
-- **Ownership check** en updates y deletes (`where id = ? and user_id = ?`).
+- **Catálogo común** = `places`, `guides`, `guide_audios`, `routes` con `user_id IS NULL` (rutas
+  curadas) y sus `route_items`. Se lee sin filtro de usuario, pero siempre después de
+  `requireUser()` (nada es público para anónimos).
+- **Solo el worker y el importador escriben el catálogo** (`scripts/*`, credencial de admin de
+  `.env.local`). La app no tiene funciones ni Server Actions que escriban `guides`, `guide_audios`
+  o rutas curadas, ni que actualicen o borren `places`. Única excepción: registrar un lugar
+  externo (POI de OSM o destacado de Wikipedia) con un `INSERT … ON CONFLICT DO NOTHING` en
+  `places` al guardarlo.
+- **Datos personales** = `user_places`, `routes` con `user_id`, `trips`, `trip_items`, `visits`,
+  `content_requests`. Todo acceso pasa por `src/server/*`, que **recibe el `userId` obtenido de
+  `requireUser()`**, nunca del cliente (params, body, formData, cookies propias). **Toda query
+  sobre datos personales filtra por `user_id`**.
+- **Ownership check** en updates y deletes de datos personales (`where id = ? and user_id = ?`).
+  Las rutas que referencia un viaje deben ser propias o curadas. Las que se anidan, propias.
+  Cualquier lugar del catálogo es referenciable.
+- Las solicitudes de otros usuarios solo se muestran como estado («ya solicitada»), sin identidad.
 - **Sin SQL crudo con interpolación**: Drizzle o `sql` con parámetros.
 - Secretos solo en variables de entorno; nada sensible en código ni en el cliente.
 - La ubicación del usuario se usa solo en el cliente mientras sigue una ruta; no se guarda
@@ -143,7 +155,7 @@ Una rama por issue (`feat/<issue>-<slug>`) desde `main`; nunca commitear en `mai
 | Límite | Regla de diseño |
 |---|---|
 | Neon: 100 CU-h/mes, scale-to-zero a los 5 min | Nada de polling, keep-alive ni crons que despierten la DB. Datos con Server Components y Server Actions, una sola consulta agregada por pantalla. El seguimiento de ruta corre en el cliente y escribe solo eventos discretos (p. ej. "visitado"), nunca la posición en bucle. |
-| Neon: 1 GB de almacenamiento | Sin audios, imágenes ni blobs en la DB (van a Vercel Blob). Solo índices necesarios (`(user_id, …)`). |
+| Neon: 1 GB de almacenamiento | Sin audios, imágenes ni blobs en la DB (van a Vercel Blob). Solo índices necesarios (`(user_id, …)` en datos personales, únicos de dedup en catálogo). |
 | Neon Auth: solo regiones AWS, front y back en el mismo dominio | Funciones de Vercel en la región más cercana a Neon (`vercel.json` → `regions`). Sin dominios cruzados. |
 | Vercel: 4 h de CPU activa y 1M invocaciones al mes | Sin fetch del cliente en bucle. Agregaciones en SQL, no en JS. Listados paginados (limit/cursor). |
 | Vercel: cron como máximo 1 vez al día | Sin crons; todo se calcula al leer. |

@@ -1,6 +1,6 @@
 # Importación de contenido (`pnpm content-import`)
 
-CLI para importaciones masivas (p. ej. una región nueva) desde una carpeta **fuera del repo**. El flujo
+CLI para importaciones masivas (p. ej. una región nueva) al **catálogo común** (lugares, guías, audios y rutas curadas visibles para todos los usuarios) desde una carpeta **fuera del repo**. El flujo
 normal de guías y audios es el worker ([content-worker.md](./content-worker.md)). Lee la carpeta (formato en
 [content-format.md](./content-format.md)), la valida con los schemas de RB-2, calcula un plan y, con
 `--commit`, sube los MP3 a Vercel Blob y hace upsert en la DB en el orden lugares → guías → rutas. Por
@@ -12,8 +12,8 @@ defecto es un **dry-run**: no escribe nada.
    `~/rumbo-import/<lote>/`. Los puntos internos de un sitio (#53) van en
    `places/<slug>/stops/<punto>/guide.es.json`. Un punto renombrado deja su guía antigua como huérfana
    con el mismo orden: el importador nunca borra, y el desempate al leer es por título.
-2. Revisar el plan: `pnpm content-import --email <yo> --dir ~/rumbo-import/<lote>`.
-3. Escribir: `pnpm content-import --email <yo> --dir ~/rumbo-import/<lote> --commit`.
+2. Revisar el plan: `pnpm content-import --dir ~/rumbo-import/<lote>`.
+3. Escribir: `pnpm content-import --dir ~/rumbo-import/<lote> --commit`.
 4. Los audios se generan después con `pnpm content-worker audio --missing --commit`. Los MP3 que haya en
    la carpeta (`audio-long.mp3`, `audio-short.mp3`, declarados en la guía) también se suben.
 
@@ -21,14 +21,14 @@ defecto es un **dry-run**: no escribe nada.
 
 Requiere `DATABASE_URL` (o `DATABASE_URL_UNPOOLED`, que tiene prioridad) en el entorno o en
 `.env.local` (`vercel env pull .env.local`), y `BLOB_READ_WRITE_TOKEN` solo si hay audios por subir.
-El usuario dueño de los datos se resuelve por `--email` en `neon_auth."user"` (debe haber iniciado
-sesión una vez en la app). Nunca se lee un `userId` del contenido.
+El contenido va al catálogo común con la credencial de admin: no hay usuario dueño ni `--email`
+(pasarlo da un error de uso, código 2). Las rutas importadas quedan como **curadas** (`routes.user_id`
+NULL, con slug) y no se agregan solas a la biblioteca de nadie.
 
 ## Flags
 
 | Flag | Efecto |
 |---|---|
-| `--email <email>` | Usuario dueño de los datos (obligatorio) |
 | `--dir <ruta>` | Carpeta de contenido, fuera del repo (obligatorio) |
 | `--only <slug>` | Solo ese lugar, guía o ruta y sus dependencias (lugar: él y sus guías; guía: ella y su lugar; ruta: ella, rutas hijas, sus lugares y sus guías). Con `--only` no se listan huérfanos |
 | `--commit` | Escribe en la DB y sube audios |
@@ -66,7 +66,6 @@ no se escribe nada (ni con `--commit`).
 | 0 | Correcto (dry-run o commit) |
 | 1 | Contenido inválido, `stale` o conflicto de plan |
 | 2 | Argumentos o configuración (falta `--dir`, carpeta dentro del repo, falta `DATABASE_URL`, falta `BLOB_READ_WRITE_TOKEN` con audios por subir, `--only` desconocido) |
-| 3 | No existe el usuario con ese email |
 | 4 | Error al escribir (DB o Blob) durante `--commit` |
 
 Cada recurso se escribe en una transacción. Ante el primer error de escritura la corrida se detiene,
@@ -93,7 +92,6 @@ C=rumbo-pg-$RANDOM; P=55433
 docker run --rm -d --name $C -e POSTGRES_PASSWORD=pg -p $P:5432 postgres:17-alpine
 until docker exec $C pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
 docker exec -i $C psql -U postgres -v ON_ERROR_STOP=1 < scripts/db/local-neon-auth-stub.sql
-docker exec -i $C psql -U postgres -c "alter table neon_auth.\"user\" add column if not exists email text; update neon_auth.\"user\" set email='yo@example.com' where id='00000000-0000-4000-8000-000000000001'"
 # Exporta las dos: drizzle.config.ts y el CLI cargan .env.local y DATABASE_URL_UNPOOLED tiene
 # prioridad, así que sin ella tocarías la base real.
 export DATABASE_URL="postgres://postgres:pg@localhost:$P/postgres"
@@ -101,8 +99,8 @@ export DATABASE_URL_UNPOOLED="$DATABASE_URL"
 pnpm db:migrate                                       # aplica todas las migraciones
 D=$(mktemp -d)   # llénala según content-format.md; para pruebas rápidas (Node 24):
 node --experimental-strip-types -e "import('./src/lib/fixtures/synthetic-content.ts').then(m => m.writeSyntheticContent(process.argv[1]))" "$D"
-pnpm content-import --email yo@example.com --dir "$D"            # dry-run
-pnpm content-import --email yo@example.com --dir "$D" --commit   # escribe
+pnpm content-import --dir "$D"            # dry-run
+pnpm content-import --dir "$D" --commit   # escribe
 docker rm -f $C
 ```
 

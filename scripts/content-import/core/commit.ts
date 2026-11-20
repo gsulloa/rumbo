@@ -16,7 +16,6 @@ import type { DbSnapshot, ImportPlan } from "./types.ts";
 
 export type CommitDeps = {
   db: ScriptDb;
-  userId: string;
   blobToken: string | null;
   log: (line: string) => void;
 };
@@ -39,7 +38,7 @@ export async function commitPlan(
   snapshot: DbSnapshot,
   deps: CommitDeps,
 ): Promise<CommitSummary> {
-  const { db, userId, log } = deps;
+  const { db, log } = deps;
   const summary: CommitSummary = { places: 0, guides: 0, routes: 0, uploads: 0, reused: 0, failed: null };
   const placeIds = new Map(snapshot.places.map((p) => [p.slug, p.id]));
   const routeIds = new Map(snapshot.routes.map((r) => [r.slug, r.id]));
@@ -50,8 +49,8 @@ export async function commitPlan(
       if (step.action === "unchanged" || step.action === "invalid") continue;
       current = { kind: "place", slug: step.slug };
       const id = await db.transaction(async (tx) => {
-        if (step.action === "create") return insertPlace(tx, userId, step.values);
-        await updatePlace(tx, userId, step.existingId!, step.values, { adopt: step.action === "adopt" });
+        if (step.action === "create") return insertPlace(tx, step.values);
+        await updatePlace(tx, step.existingId!, step.values, { adopt: step.action === "adopt" });
         return step.existingId!;
       });
       placeIds.set(step.slug, id);
@@ -85,9 +84,9 @@ export async function commitPlan(
       await db.transaction(async (tx) => {
         let guideId = step.existingId;
         if (step.action === "create") {
-          guideId = await insertGuide(tx, userId, placeId, step.values);
+          guideId = await insertGuide(tx, placeId, step.values);
         } else if (step.action !== "unchanged") {
-          await updateGuide(tx, userId, step.existingId!, placeId, step.values);
+          await updateGuide(tx, step.existingId!, placeId, step.values);
         }
         for (const u of uploaded) {
           await upsertGuideAudio(tx, guideId!, { ...u, contentVersion: step.values.contentVersion });
@@ -104,8 +103,8 @@ export async function commitPlan(
       const id = await db.transaction(async (tx) => {
         const routeId =
           step.action === "create"
-            ? await insertRoute(tx, userId, step.values)
-            : (await updateRoute(tx, userId, step.existingId!, step.values), step.existingId!);
+            ? await insertRoute(tx, step.values)
+            : (await updateRoute(tx, step.existingId!, step.values), step.existingId!);
         if (step.action === "create" || step.changed.includes("items")) {
           const items = step.values.items.map((item) => {
             if ("place" in item) {

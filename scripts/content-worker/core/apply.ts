@@ -66,7 +66,7 @@ export function planGuideApply(
 
     // 2. Lugar.
     if (!place) {
-      invalid(`No existe el lugar '${guide.placeSlug}' en tu biblioteca`);
+      invalid(`No existe el lugar '${guide.placeSlug}' en el catálogo`);
       continue;
     }
 

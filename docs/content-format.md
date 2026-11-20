@@ -129,5 +129,5 @@ ruta que no contiene rutas) y sin ciclos (incluida la autorreferencia).
 ## Validar a mano
 
 `pnpm content-worker apply-guide <archivo.json>` (dry-run) valida una guía contra el schema y contra la
-DB. `pnpm content-import --dir <carpeta> --email <yo>` (dry-run) valida una carpeta completa. Los errores
+DB. `pnpm content-import --dir <carpeta>` (dry-run) valida una carpeta completa. Los errores
 salen como `archivo › campo: mensaje`.

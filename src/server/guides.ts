@@ -7,6 +7,7 @@ import {
   guideAudios,
   guides,
   places,
+  userPlaces,
   visits,
   type AudioVariant,
   type Place,
@@ -65,11 +66,15 @@ export type PlaceDetail = Pick<
   guides: GuideDetail[];
   /** Última visita con status 'visited'. */
   lastVisitAt: Date | null;
-  /** Solicitudes de contenido abiertas (pending/in_progress) del usuario para este lugar (#67). */
+  /** Solicitudes de contenido abiertas (pending/in_progress) de cualquier usuario para este lugar (#67, #80). */
   openRequests: OpenRequest[];
+  /** El lugar está en la biblioteca del usuario. */
+  saved: boolean;
 };
 
 // `userId` viene de `requireUser()`; el slug/id del cliente solo identifica, nunca autoriza.
+// Lugar, guías y audios son catálogo común (sin filtro de usuario); visitas y `saved` filtran por
+// user_id. Las solicitudes abiertas de otros se exponen solo como estado (`mine: false`), sin identidad.
 export async function getPlaceDetail(
   userId: string,
   slugOrId: string,
@@ -87,7 +92,7 @@ export async function getPlaceDetail(
         : eq(places.slug, key);
 
   const row = await getDb().query.places.findFirst({
-    where: and(eq(places.userId, userId), identity),
+    where: identity,
     columns: {
       id: true,
       slug: true,
@@ -108,7 +113,6 @@ export async function getPlaceDetail(
     },
     with: {
       guides: {
-        where: eq(guides.userId, userId),
         orderBy: [asc(guides.language)],
         columns: {
           id: true,
@@ -136,18 +140,25 @@ export async function getPlaceDetail(
         columns: { visitedAt: true },
       },
       contentRequests: {
-        where: and(
-          eq(contentRequests.userId, userId),
-          inArray(contentRequests.status, ["pending", "in_progress"]),
-        ),
-        columns: { id: true, kind: true, guideId: true, status: true },
+        where: inArray(contentRequests.status, ["pending", "in_progress"]),
+        columns: { id: true, kind: true, guideId: true, status: true, userId: true },
+      },
+      userPlaces: {
+        where: eq(userPlaces.userId, userId),
+        columns: { userId: true },
+        limit: 1,
       },
     },
   });
   if (!row) return null;
 
-  const { visits: lastVisits, contentRequests: openRequests, ...rest } = row;
-  return { ...rest, lastVisitAt: lastVisits[0]?.visitedAt ?? null, openRequests };
+  const { visits: lastVisits, contentRequests: requests, userPlaces: savedRows, ...rest } = row;
+  return {
+    ...rest,
+    lastVisitAt: lastVisits[0]?.visitedAt ?? null,
+    openRequests: requests.map(({ userId: owner, ...r }) => ({ ...r, mine: owner === userId })),
+    saved: savedRows.length > 0,
+  };
 }
 
 export function pickGuide(guideList: GuideDetail[], language = "es"): GuideDetail | null {

@@ -10,7 +10,7 @@ import { ImportError, errorText, exitCodeFor } from "./core/errors.ts";
 import { loadContent } from "./core/load.ts";
 import { buildPlan, selectOnly } from "./core/plan.ts";
 import { renderErrors, renderPlan, renderSummary } from "./core/render.ts";
-import { findUserIdByEmail, loadSnapshot } from "./core/repo.ts";
+import { loadSnapshot } from "./core/repo.ts";
 
 // Raíz real del repo, derivada de la ubicación de este script (no del cwd).
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), "..", "..", "..");
@@ -58,13 +58,7 @@ async function main(argv: string[]): Promise<number> {
   console.log(`Modo: ${args.commit ? "COMMIT" : "DRY-RUN"}`);
   const { db, close } = connectScriptDb(url);
   try {
-    const userId = await findUserIdByEmail(db, args.email);
-    if (!userId) {
-      console.error(`Error: no existe un usuario con el email ${args.email}. Inicia sesión una vez en la app.`);
-      return 3;
-    }
-
-    const snapshot = await loadSnapshot(db, userId);
+    const snapshot = await loadSnapshot(db);
     const plan = buildPlan(content, snapshot, {
       force: args.force,
       skipAudio: args.skipAudio,
@@ -87,7 +81,6 @@ async function main(argv: string[]): Promise<number> {
 
     const summary = await commitPlan(plan, snapshot, {
       db,
-      userId,
       blobToken,
       log: (line) => console.log(line),
     });

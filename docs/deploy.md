@@ -57,13 +57,13 @@ O copia `.env.example` a `.env.local` y rellena las 4 variables a mano. Nunca co
 
 ## 7. Migraciones
 
-Las migraciones están en `drizzle/` (8 tablas de dominio + trigger de anidamiento + triggers de propiedad). Requiere Neon Auth habilitado (las FK apuntan a `neon_auth.user`).
+Las migraciones están en `drizzle/` (10 tablas de dominio + trigger de anidamiento + triggers de propiedad). Requiere Neon Auth habilitado (las FK apuntan a `neon_auth.user`).
 
 **Dev** (primera vez, cuando exista la base de Neon):
 
 1. `.env.local` con la rama de desarrollo.
 2. `pnpm db:migrate`.
-3. `psql "$DATABASE_URL_UNPOOLED" -c '\dt public.*'` debe listar 8 tablas.
+3. `psql "$DATABASE_URL_UNPOOLED" -c '\dt public.*'` debe listar 10 tablas.
 4. `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -v u1=<tu id> -v u2=<tu id u otro> -f scripts/db/verify-schema.sql` (hace `ROLLBACK`, no deja datos).
 
 **Producción:**
@@ -93,6 +93,92 @@ Aplica la migración en producción **antes** de mergear RB-3, RB-6, RB-8, RB-12
 3. Producción: los mismos pasos 1–4 de "Producción" (`vercel env pull …`, comprobar host, `pnpm db:migrate`, limpiar `.env.local`).
 4. Verificación: `psql "$DATABASE_URL_UNPOOLED" -c "select tgname from pg_trigger where not tgisinternal order by 1"` tiene que listar `guides_owner`, `route_items_nesting`, `route_items_owner`, `trip_items_owner` y `visits_owner`. Luego `scripts/db/verify-schema.sql` (hace ROLLBACK; con un solo usuario los casos 9 y 11 dan SKIP).
 5. Rollback manual si hiciera falta: `DROP TRIGGER … ; DROP FUNCTION …` de los 4 triggers nuevos y volver a crear `route_items_check_nesting` con el cuerpo de `0001`.
+
+### 0007_global_catalog (#80)
+
+**No es compatible hacia atrás:** el código anterior filtra por `places.user_id`, que desaparece. Se aplica la migración e **inmediatamente** se mergea la PR (ventana de 1-3 min mientras Vercel despliega). Lo ejecuta el dueño o el orquestador tras `VERDICT: WORKS` y `pnpm check` verde. **Nunca el coder.**
+
+La migración aborta sola, sin cambiar nada (prechecks), si encuentra slugs de lugares, guías o rutas importadas repetidos entre usuarios, elementos OSM o QID de Wikidata guardados por más de un usuario, rutas propias (sin slug) e importadas (con slug) anidadas entre sí, o solicitudes abiertas duplicadas entre usuarios. Con un solo usuario (producción hoy) no debería abortar.
+
+0. **Preparación.**
+   - PR #80 lista (no draft) y sin mergear.
+   - Pausa el agente diario para que no corra con el código viejo durante la ventana: `launchctl bootout gui/$(id -u)/com.rumbo.content-agent` (si está instalado).
+1. **Copia de seguridad.** Neon Console → proyecto `rumbo` → Branches → *Create branch* desde la rama de producción, con nombre `pre-0007-global-catalog`. Es el punto de rollback instantáneo.
+2. **Ensayo opcional con datos reales** (recomendado), sin escribir en Neon:
+
+   ```bash
+   vercel env pull .env.prod.local --environment=production
+   set -a; . ./.env.prod.local; set +a
+   pg_dump "$DATABASE_URL_UNPOOLED" --no-owner --no-privileges -n public -n neon_auth -n drizzle -f /tmp/rumbo-prod.sql
+   # Contenedor postgres:17 nuevo (como en docs/content-import.md), restaura y migra:
+   psql "$U" -v ON_ERROR_STOP=1 -f /tmp/rumbo-prod.sql
+   DATABASE_URL="$U" DATABASE_URL_UNPOOLED="$U" pnpm db:migrate   # desde la rama feat/80
+   ```
+
+   - Compara los conteos del paso 3 en el contenedor, antes y después.
+   - Borra `/tmp/rumbo-prod.sql` y `.env.prod.local` al terminar.
+   - `pg_dump` debe ser de la misma versión mayor que el servidor de Neon.
+3. **Conteos «antes»** (solo lectura, contra producción):
+
+   ```bash
+   PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL_UNPOOLED" -c "
+   select (select count(*) from places) places, (select count(*) from guides) guides,
+          (select count(*) from guide_audios) audios, (select count(*) from routes) routes,
+          (select count(*) from routes where slug is not null) curated_routes,
+          (select count(*) from route_items) route_items, (select count(*) from trips) trips,
+          (select count(*) from trip_items) trip_items, (select count(*) from visits) visits,
+          (select count(*) from content_requests) requests,
+          (select count(distinct user_id) from places) place_owners"
+   ```
+
+   Esperado aproximado: `places` ≈ 89, `guides` ≈ 100, `audios` ≈ 45; `routes` = 11, `curated_routes` = 11; `place_owners` = 1. Guarda la salida.
+4. **Migrar** (desde un checkout de la rama `feat/80-global-catalog-data`):
+   - comprueba que el host de `DATABASE_URL_UNPOOLED` es la rama de producción;
+   - `pnpm db:migrate`.
+   - Si aborta, no cambió nada: diagnostica con «Si una migración aborta» (más abajo) y **no mergees**.
+5. **Inmediatamente**, `gh pr merge 80 --squash --delete-branch`. Vercel despliega en 1-3 min. Durante ese lapso, la versión vieja en producción falla al leer lugares (ventana aceptada).
+6. **Conteos «después»:**
+
+   ```bash
+   PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL_UNPOOLED" -c "
+   select (select count(*) from places) places, (select count(*) from user_places) user_places,
+          (select count(*) from guides) guides, (select count(*) from guide_audios) audios,
+          (select count(*) from routes) routes, (select count(*) from routes where user_id is null) curated_routes,
+          (select count(*) from route_items) route_items, (select count(*) from trips) trips,
+          (select count(*) from trip_items) trip_items, (select count(*) from visits) visits,
+          (select count(*) from content_requests) requests"
+   ```
+
+   Esperado: `places`, `guides`, `audios`, `routes`, `route_items`, `trips`, `trip_items`, `visits` y `requests` iguales al paso 3; `user_places` = `places` del paso 3; `curated_routes` = `curated_routes` del paso 3. Cualquier diferencia → rollback.
+7. **Smoke test** (con sesión), cuando el deploy esté en `Ready`:
+   - `/lugares` muestra los mismos lugares que antes (≈ 89), con los mismos contadores de visitados y con audioguía.
+   - `/mapa?modo=guias` muestra los marcadores de los lugares con guía; la hoja de un lugar reproduce su audio.
+   - `/lugares/<slug>` abre la ficha con guía, puntos internos y audio.
+   - `/rutas` lista las 11 rutas curadas; `/rutas/<id-curada>/editar` responde 404; «Nueva ruta» crea una ruta propia con dos lugares.
+   - `/viajes/nuevo`: un viaje con una ruta curada + un lugar se guarda; `/viajes/<id>/recorrido` marca una visita y suena el audio.
+   - «Explorar todo» → «Agregar a la biblioteca» sobre un POI nuevo lo agrega a `/lugares`; repetirlo dice «Ya estaba en tu biblioteca».
+   - En la ficha de un lugar sin audio, «Solicitar audio» crea la solicitud y `/solicitudes` la lista.
+8. **Cierre.**
+   - Borra o restaura `.env.local` si apuntaba a producción.
+   - `git switch main && git pull`.
+   - En `~/.config/rumbo/content-agent.env`, `RUMBO_OWNER_EMAIL` ya no hace falta.
+   - Reinstala el agente (`launchctl bootstrap …`, ver [content-worker.md](./content-worker.md)).
+   - `pnpm -s content-worker stats` debe mostrar los conteos globales.
+   - Borra la rama `pre-0007-global-catalog` tras unos días sin incidencias (Free tiene un cupo de ramas).
+
+**Rollback**, si el paso 6 o el 7 fallan:
+
+1. `git revert` del merge y push a `main` (o Vercel → Deployments → *Promote* el deploy anterior, instantáneo).
+2. Neon Console → rama de producción → *Restore* desde `pre-0007-global-catalog`.
+3. Verifica los conteos del paso 3.
+
+**Variante de ventana mínima** (opcional):
+
+1. Antes del paso 4, construye el deploy sin publicarlo con `vercel deploy --prod --skip-domain` desde la rama.
+2. Tras el paso 4, `vercel promote <url>` (segundos).
+3. Mergea después: el deploy de `main` reconstruye el mismo código.
+
+**Verificación local de la migración (solo Docker, nunca Neon):** `scripts/db/global-catalog-seed.sql` crea datos representativos sobre el esquema `0006` (aplica `drizzle/0000`–`0006` con `psql -1`, luego el seed, luego `drizzle/0007_global_catalog.sql` y `scripts/db/global-catalog-check.sql`, que debe imprimir solo `PASS`). `scripts/db/verify-schema.sql` valida el esquema final (sin `FAIL` ni `SKIP` con `u1 ≠ u2`).
 
 ### Si una migración aborta
 

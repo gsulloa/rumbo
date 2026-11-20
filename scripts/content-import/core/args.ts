@@ -1,10 +1,8 @@
 import { parseArgs } from "node:util";
-import { z } from "zod";
 import { slugSchema } from "../../../src/lib/content/common.ts";
 import { ImportError } from "./errors.ts";
 
 export type CliArgs = {
-  email: string;
   dir: string;
   only: string | null;
   commit: boolean;
@@ -15,13 +13,12 @@ export type CliArgs = {
 
 export type ParsedCli = { kind: "help" } | { kind: "run"; args: CliArgs };
 
-export const HELP_TEXT = `Uso: pnpm content-import --email <email> --dir <ruta> [opciones]
+export const HELP_TEXT = `Uso: pnpm content-import --dir <ruta> [opciones]
 
-Importa lugares, audioguías y rutas desde una carpeta (fuera del repo) a la base de datos (y los MP3 a Vercel Blob).
+Importa lugares, audioguías y rutas curadas al catálogo común desde una carpeta (fuera del repo) a la base de datos (y los MP3 a Vercel Blob).
 Por defecto es un dry-run: muestra el plan y no escribe nada.
 
 Opciones:
-  --email <email>   Email del usuario dueño de los datos (obligatorio)
   --dir <ruta>      Carpeta de contenido, fuera del repo (obligatorio)
   --only <slug>     Importa solo ese lugar, guía o ruta y sus dependencias
   --commit          Escribe en la base de datos y sube los audios
@@ -34,11 +31,16 @@ Códigos de salida:
   0  Correcto
   1  Contenido inválido, desactualizado (stale) o con conflictos
   2  Argumentos o configuración incorrectos (falta DATABASE_URL, BLOB_READ_WRITE_TOKEN, slug desconocido)
-  3  No existe el usuario con ese email
   4  Error al escribir (base de datos o Blob) durante --commit
 `;
 
 export function parseCli(argv: string[]): ParsedCli {
+  if (argv.includes("--email") || argv.some((a) => a.startsWith("--email="))) {
+    throw new ImportError(
+      "usage",
+      "--email ya no existe: el contenido va al catálogo común (ver docs/content-import.md)",
+    );
+  }
   let values;
   try {
     ({ values } = parseArgs({
@@ -46,7 +48,6 @@ export function parseCli(argv: string[]): ParsedCli {
       strict: true,
       allowPositionals: false,
       options: {
-        email: { type: "string" },
         dir: { type: "string" },
         only: { type: "string" },
         commit: { type: "boolean" },
@@ -64,13 +65,6 @@ export function parseCli(argv: string[]): ParsedCli {
   }
 
   if (values.help) return { kind: "help" };
-
-  if (!values.email) {
-    throw new ImportError("usage", "Falta --email <email> (usa --help para ver las opciones)");
-  }
-  if (!z.email().safeParse(values.email).success) {
-    throw new ImportError("usage", `El email '${values.email}' no es válido`);
-  }
 
   if (!values.dir) {
     throw new ImportError(
@@ -91,7 +85,6 @@ export function parseCli(argv: string[]): ParsedCli {
   return {
     kind: "run",
     args: {
-      email: values.email,
       dir: values.dir,
       only,
       commit: values.commit ?? false,

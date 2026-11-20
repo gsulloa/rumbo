@@ -145,7 +145,7 @@ export const useOsmLayer: ExploreLayer = ({
         lat: p.lat,
         lng: p.lng,
         label: p.name,
-        state: key === selectedId ? "selected" : matches[key] ? "pending" : "external",
+        state: key === selectedId ? "selected" : matches[key]?.saved ? "pending" : "external",
         prominent: prominent.has(key),
       };
     });

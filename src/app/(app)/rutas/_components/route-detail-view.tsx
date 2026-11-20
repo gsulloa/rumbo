@@ -50,11 +50,16 @@ export function RouteDetailView({ tree }: { tree: RouteTree }) {
         </p>
       )}
       <div className="flex flex-wrap items-start gap-2">
-        <Link href={`/rutas/${tree.id}/editar`} className={buttonVariants({ variant: "outline" })}>
-          Editar
-        </Link>
+        {tree.curated ? null : (
+          <Link
+            href={`/rutas/${tree.id}/editar`}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            Editar
+          </Link>
+        )}
         <UseInTripButton id={tree.id} name={tree.name} />
-        <DeleteRouteButton id={tree.id} name={tree.name} />
+        {tree.curated ? null : <DeleteRouteButton id={tree.id} name={tree.name} />}
       </div>
     </div>
   );

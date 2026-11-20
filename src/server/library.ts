@@ -1,8 +1,8 @@
 import "server-only";
-import { and, asc, count, eq, ilike, sql } from "drizzle-orm";
+import { and, asc, count, eq, ilike, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
 import { hasGuideExpr, visitedExpr } from "@/server/place-flags";
-import { places } from "@/db/schema";
+import { places, userPlaces } from "@/db/schema";
 import type { PlaceListItem } from "@/server/places";
 import type { LibraryFilters } from "@/lib/library";
 
@@ -18,16 +18,17 @@ function escapeLike(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 }
 
-// `userId` viene de `requireUser()`. Todo filtra por user_id (lugares, guías y visitas).
+// `userId` viene de `requireUser()`. La biblioteca = lugares del catálogo guardados en `user_places`
+// del usuario; visitas filtran por user_id. Guías (catálogo) sin filtro de usuario.
 export async function getLibrary(
   userId: string,
   filters: LibraryFilters,
 ): Promise<{ items: LibraryItem[]; stats: LibraryStats; truncated: boolean }> {
   const db = getDb();
-  const hasGuide = hasGuideExpr(db, userId);
+  const hasGuide = hasGuideExpr(db);
   const visited = visitedExpr(db, userId);
 
-  const conds = [eq(places.userId, userId)];
+  const conds: SQL[] = [];
   if (filters.guide === "con") conds.push(sql`${hasGuide}`);
   if (filters.guide === "sin") conds.push(sql`not ${hasGuide}`);
   if (filters.status === "visitados") conds.push(sql`${visited}`);
@@ -48,7 +49,11 @@ export async function getLibrary(
       visited,
     })
     .from(places)
-    .where(and(...conds))
+    .innerJoin(
+      userPlaces,
+      and(eq(userPlaces.placeId, places.id), eq(userPlaces.userId, userId)),
+    )
+    .where(conds.length ? and(...conds) : undefined)
     .orderBy(asc(places.name), asc(places.id))
     .limit(LIBRARY_LIMIT + 1);
 
@@ -59,7 +64,10 @@ export async function getLibrary(
       visited: sql<number>`count(*) filter (where ${visited})`.mapWith(Number),
     })
     .from(places)
-    .where(eq(places.userId, userId));
+    .innerJoin(
+      userPlaces,
+      and(eq(userPlaces.placeId, places.id), eq(userPlaces.userId, userId)),
+    );
 
   const [rows, statsRows] = await db.batch([listQuery, statsQuery]);
   return {

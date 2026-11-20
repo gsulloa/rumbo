@@ -1,5 +1,6 @@
-// Todas las queries reciben `userId` resuelto desde --email; ninguna lo toma del contenido.
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+// Escribe el catálogo común con la credencial de admin; no hay usuario dueño.
+// Las rutas importadas quedan como curadas (`user_id` NULL, con slug).
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   guideAudios,
@@ -15,18 +16,7 @@ import type { DbSnapshot, GuideValues, ItemRef, PlaceValues, RouteValues } from 
 
 export type Tx = Parameters<Parameters<ScriptDb["transaction"]>[0]>[0];
 
-export async function findUserIdByEmail(db: ScriptDb, email: string): Promise<string | null> {
-  const rows = await db.execute<{ id: string }>(
-    sql`select id from neon_auth."user" where lower(email) = lower(${email}) limit 2`,
-  );
-  if (rows.length === 0) return null;
-  if (rows.length > 1) {
-    throw new ImportError("user_not_found", `Hay más de un usuario con el email ${email}`);
-  }
-  return rows[0].id;
-}
-
-export async function loadSnapshot(db: ScriptDb, userId: string): Promise<DbSnapshot> {
+export async function loadSnapshot(db: ScriptDb): Promise<DbSnapshot> {
   const placeRows = await db
     .select({
       id: places.id,
@@ -47,8 +37,7 @@ export async function loadSnapshot(db: ScriptDb, userId: string): Promise<DbSnap
       osmId: places.osmId,
       wikidataId: places.wikidataId,
     })
-    .from(places)
-    .where(eq(places.userId, userId));
+    .from(places);
 
   const guideRows = await db
     .select({
@@ -66,8 +55,7 @@ export async function loadSnapshot(db: ScriptDb, userId: string): Promise<DbSnap
       contentHash: guides.contentHash,
       stopPosition: guides.stopPosition,
     })
-    .from(guides)
-    .where(eq(guides.userId, userId));
+    .from(guides);
 
   const audioRows = await db
     .select({
@@ -77,8 +65,7 @@ export async function loadSnapshot(db: ScriptDb, userId: string): Promise<DbSnap
       url: guideAudios.url,
     })
     .from(guideAudios)
-    .innerJoin(guides, eq(guideAudios.guideId, guides.id))
-    .where(eq(guides.userId, userId));
+    .innerJoin(guides, eq(guideAudios.guideId, guides.id));
 
   const routeRows = await db
     .select({
@@ -88,7 +75,7 @@ export async function loadSnapshot(db: ScriptDb, userId: string): Promise<DbSnap
       description: routes.description,
     })
     .from(routes)
-    .where(and(eq(routes.userId, userId), isNotNull(routes.slug)));
+    .where(and(isNull(routes.userId), isNotNull(routes.slug)));
 
   const child = alias(routes, "child");
   const parent = alias(routes, "parent");
@@ -103,7 +90,7 @@ export async function loadSnapshot(db: ScriptDb, userId: string): Promise<DbSnap
     .innerJoin(parent, eq(routeItems.routeId, parent.id))
     .leftJoin(places, eq(routeItems.placeId, places.id))
     .leftJoin(child, eq(routeItems.childRouteId, child.id))
-    .where(and(eq(parent.userId, userId), isNotNull(parent.slug)))
+    .where(and(isNull(parent.userId), isNotNull(parent.slug)))
     .orderBy(asc(routeItems.routeId), asc(routeItems.position));
 
   const itemsByRoute = new Map<string, ItemRef[]>();
@@ -152,22 +139,21 @@ function placeColumns(v: PlaceValues) {
   };
 }
 
-export async function insertPlace(tx: Tx, userId: string, v: PlaceValues): Promise<string> {
+export async function insertPlace(tx: Tx, v: PlaceValues): Promise<string> {
   const [row] = await tx
     .insert(places)
-    .values({ userId, ...placeColumns(v) })
+    .values(placeColumns(v))
     .returning({ id: places.id });
   return row.id;
 }
 
 export async function updatePlace(
   tx: Tx,
-  userId: string,
   id: string,
   v: PlaceValues,
   opts: { adopt: boolean },
 ): Promise<void> {
-  const conditions = [eq(places.id, id), eq(places.userId, userId)];
+  const conditions = [eq(places.id, id)];
   if (opts.adopt) conditions.push(inArray(places.origin, ["osm", "wikipedia"]));
   const rows = await tx
     .update(places)
@@ -197,20 +183,18 @@ function guideColumns(v: GuideValues) {
 
 export async function insertGuide(
   tx: Tx,
-  userId: string,
   placeId: string,
   v: GuideValues,
 ): Promise<string> {
   const [row] = await tx
     .insert(guides)
-    .values({ userId, placeId, ...guideColumns(v) })
+    .values({ placeId, ...guideColumns(v) })
     .returning({ id: guides.id });
   return row.id;
 }
 
 export async function updateGuide(
   tx: Tx,
-  userId: string,
   id: string,
   placeId: string,
   v: GuideValues,
@@ -218,7 +202,7 @@ export async function updateGuide(
   const rows = await tx
     .update(guides)
     .set({ placeId, ...guideColumns(v) })
-    .where(and(eq(guides.id, id), eq(guides.userId, userId)))
+    .where(eq(guides.id, id))
     .returning({ id: guides.id });
   if (rows.length === 0) {
     throw new ImportError("write", `La guía ${v.slug} cambió durante la importación`);
@@ -252,24 +236,19 @@ export async function upsertGuideAudio(
     });
 }
 
-export async function insertRoute(tx: Tx, userId: string, v: RouteValues): Promise<string> {
+export async function insertRoute(tx: Tx, v: RouteValues): Promise<string> {
   const [row] = await tx
     .insert(routes)
-    .values({ userId, slug: v.slug, name: v.name, description: v.description })
+    .values({ slug: v.slug, name: v.name, description: v.description })
     .returning({ id: routes.id });
   return row.id;
 }
 
-export async function updateRoute(
-  tx: Tx,
-  userId: string,
-  id: string,
-  v: RouteValues,
-): Promise<void> {
+export async function updateRoute(tx: Tx, id: string, v: RouteValues): Promise<void> {
   const rows = await tx
     .update(routes)
     .set({ name: v.name, description: v.description })
-    .where(and(eq(routes.id, id), eq(routes.userId, userId)))
+    .where(and(eq(routes.id, id), isNull(routes.userId)))
     .returning({ id: routes.id });
   if (rows.length === 0) {
     throw new ImportError("write", `La ruta ${v.slug} cambió durante la importación`);

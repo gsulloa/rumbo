@@ -40,7 +40,6 @@ type Stored = {
 
 export async function generateAndStore(params: {
   url: string;
-  userId: string;
   entries: AudioPlanEntry[];
   workDir: string;
   previewDir: string | null;
@@ -134,12 +133,11 @@ export async function generateAndStore(params: {
 
 /** Conexión nueva (la anterior se cerró mientras corría Kokoro): una transacción por guía. */
 async function registerAudios(
-  params: { url: string; userId: string; log: (line: string) => void },
+  params: { url: string; log: (line: string) => void },
   entries: AudioPlanEntry[],
   stored: Stored[],
   outcomes: AudioOutcome[],
 ): Promise<void> {
-  const { userId } = params;
   const guideIds = [...new Set(entries.map((e) => e.job.guideId))];
   const { db, close } = connectScriptDb(params.url);
   try {
@@ -156,11 +154,7 @@ async function registerAudios(
             .select({ id: guides.id })
             .from(guides)
             .where(
-              and(
-                eq(guides.id, guideId),
-                eq(guides.userId, userId),
-                eq(guides.contentHash, first.contentHash),
-              ),
+              and(eq(guides.id, guideId), eq(guides.contentHash, first.contentHash)),
             )
             .for("update");
           if (locked.length === 0) {
@@ -181,7 +175,7 @@ async function registerAudios(
           }
           const allOk = ok.length === group.length;
           if (allOk) {
-            for (const id of requestIds) await completeRequest(tx, userId, id);
+            for (const id of requestIds) await completeRequest(tx, id);
           }
         });
         for (const s of ok) {
@@ -218,7 +212,7 @@ async function registerAudios(
         const reason = failures.join("; ");
         try {
           await db.transaction(async (tx) => {
-            for (const id of requestIds) await failRequest(tx, userId, id, reason);
+            for (const id of requestIds) await failRequest(tx, id, reason);
           });
         } catch (err) {
           params.log(`No se pudo marcar la solicitud como failed: ${errorText(err)}`);
