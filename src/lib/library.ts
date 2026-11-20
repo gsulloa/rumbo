@@ -4,12 +4,15 @@ import type { LatLng } from "./map-types.ts";
 
 export type LibraryGuideFilter = "con" | "sin";
 export type LibraryStatusFilter = "pendientes" | "visitados";
+export type LibraryView = "catalogo";
 export type LibraryFilters = {
+  view?: LibraryView;
   q?: string;
   guide?: LibraryGuideFilter;
   status?: LibraryStatusFilter;
 };
 
+const viewSchema = z.enum(["catalogo"]).optional().catch(undefined);
 const guideSchema = z.enum(["con", "sin"]).optional().catch(undefined);
 const statusSchema = z.enum(["pendientes", "visitados"]).optional().catch(undefined);
 
@@ -22,6 +25,7 @@ export function parseLibraryFilters(
 ): LibraryFilters {
   const q = first(sp.q)?.trim().slice(0, 100);
   return {
+    view: viewSchema.parse(first(sp.ver)),
     q: q ? q : undefined,
     guide: guideSchema.parse(first(sp.guia)),
     status: statusSchema.parse(first(sp.estado)),
@@ -31,6 +35,7 @@ export function parseLibraryFilters(
 export function libraryHref(f: LibraryFilters, patch: Partial<LibraryFilters>): string {
   const next = { ...f, ...patch };
   const params = new URLSearchParams();
+  if (next.view) params.set("ver", next.view);
   if (next.q) params.set("q", next.q);
   if (next.guide) params.set("guia", next.guide);
   if (next.status) params.set("estado", next.status);
