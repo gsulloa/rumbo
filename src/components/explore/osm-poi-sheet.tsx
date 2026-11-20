@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   BookOpen,
@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { requestContentAction } from "@/app/actions/content-requests";
 import { addOsmPlaceToLibrary } from "@/app/actions/osm-places";
 import { preferredDirectionsUrl } from "@/lib/directions";
 import {
@@ -25,7 +24,7 @@ import {
 } from "@/lib/overpass";
 import type { OsmPlaceMatch } from "@/server/places";
 import { OsmAttribution } from "./osm-attribution";
-import { PlaceRequestsLoader } from "./map-place-requests";
+import { PlaceRequestsLoader, requestGuideAfterSave } from "./map-place-requests";
 import { useTripDraft } from "./use-trip-draft";
 
 const linkClass = buttonVariants({ variant: "outline", size: "sm" });
@@ -42,6 +41,7 @@ export function OsmPoiSheet({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { addItem, hasItem } = useTripDraft();
+  const [requestedId, setRequestedId] = useState<string | null>(null);
   const wiki = wikipediaUrl(poi.tags.wikipedia);
   const site = safeHttpUrl(poi.tags.website);
   const directions = preferredDirectionsUrl(
@@ -66,17 +66,11 @@ export function OsmPoiSheet({
         toast.error(r.error);
         return;
       }
-      const q = await requestContentAction({ kind: "guide", placeId: r.place.id });
+      const requested = await requestGuideAfterSave(r.place.id, () =>
+        router.push("/solicitudes"),
+      );
+      if (requested) setRequestedId(r.place.id);
       onAdded(r.place);
-      if (!q.ok) {
-        toast.error(`Guardado en tu biblioteca, pero no se pudo solicitar la guía: ${q.error}`);
-      } else if (q.duplicate) {
-        toast.info("Guardado. Ya tenías una solicitud de guía abierta");
-      } else {
-        toast.success("Guardado y guía solicitada", {
-          action: { label: "Ver", onClick: () => router.push("/solicitudes") },
-        });
-      }
     });
   }
 
@@ -144,7 +138,11 @@ export function OsmPoiSheet({
               </>
             )}
           </Button>
-          <PlaceRequestsLoader key={match.id} placeId={match.id} />
+          <PlaceRequestsLoader
+            key={match.id}
+            placeId={match.id}
+            guideJustRequested={requestedId === match.id}
+          />
         </>
       ) : (
         <>

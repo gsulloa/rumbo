@@ -1,15 +1,14 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, FileText, Plus, ZoomIn } from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { requestContentAction } from "@/app/actions/content-requests";
 import { addWikipediaPlaceToLibrary } from "@/app/actions/wikipedia-places";
 import { wikiArticleUrl, wikiLabel, type WikiPlace } from "@/lib/wiki-geosearch";
 import type { WikipediaPlaceMatch } from "@/server/wikipedia-places";
-import { PlaceRequestsLoader } from "./map-place-requests";
+import { PlaceRequestsLoader, requestGuideAfterSave } from "./map-place-requests";
 import { useTripDraft } from "./use-trip-draft";
 
 const linkClass = buttonVariants({ variant: "outline", size: "sm" });
@@ -31,6 +30,7 @@ export function WikiHighlightSheet({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { addItem, hasItem } = useTripDraft();
+  const [requestedId, setRequestedId] = useState<string | null>(null);
 
   function saveAndRequest() {
     if (!place.wikidata) return;
@@ -47,17 +47,11 @@ export function WikiHighlightSheet({
         toast.error(r.error);
         return;
       }
-      const q = await requestContentAction({ kind: "guide", placeId: r.place.id });
+      const requested = await requestGuideAfterSave(r.place.id, () =>
+        router.push("/solicitudes"),
+      );
+      if (requested) setRequestedId(r.place.id);
       onAdded(r.place);
-      if (!q.ok) {
-        toast.error(`Guardado en tu biblioteca, pero no se pudo solicitar la guía: ${q.error}`);
-      } else if (q.duplicate) {
-        toast.info("Guardado. Ya tenías una solicitud de guía abierta");
-      } else {
-        toast.success("Guardado y guía solicitada", {
-          action: { label: "Ver", onClick: () => router.push("/solicitudes") },
-        });
-      }
     });
   }
 
@@ -128,7 +122,11 @@ export function WikiHighlightSheet({
                 </>
               )}
             </Button>
-            <PlaceRequestsLoader key={saved.id} placeId={saved.id} />
+            <PlaceRequestsLoader
+              key={saved.id}
+              placeId={saved.id}
+              guideJustRequested={requestedId === saved.id}
+            />
           </>
         ) : place.wikidata ? (
           <>

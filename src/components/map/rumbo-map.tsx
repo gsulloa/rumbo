@@ -393,12 +393,21 @@ export function RumboMap({
         .then((z) => instance.easeTo({ center: [lng, lat], zoom: Math.min(z, 18) }))
         .catch(() => {});
     });
+    let hoverFrame = 0;
+    let hoverPoint: { x: number; y: number } | null = null;
     instance.on("mousemove", (e) => {
-      instance.getCanvas().style.cursor = hitAt(e.point) ? "pointer" : "";
+      hoverPoint = e.point;
+      if (hoverFrame) return;
+      hoverFrame = requestAnimationFrame(() => {
+        hoverFrame = 0;
+        if (!hoverPoint) return;
+        instance.getCanvas().style.cursor = hitAt(hoverPoint) ? "pointer" : "";
+      });
     });
 
     return () => {
       clearTimeout(timer);
+      if (hoverFrame) cancelAnimationFrame(hoverFrame);
       instance.remove();
       addedLayersRef.current = new Set();
       circleLayerIdsRef.current = [];
