@@ -267,6 +267,8 @@ function writeErrorMessage(err: unknown): string {
       return "La ruta repite un lugar o una ruta.";
     case "23503":
       return "Uno de los lugares o rutas ya no existe.";
+    case "40P01":
+      return "Otra edición de rutas se cruzó con esta. Intenta de nuevo.";
     default:
       return "No se pudo guardar la ruta. Intenta de nuevo.";
   }
@@ -279,7 +281,9 @@ function writeErrorMessage(err: unknown): string {
 // anidamiento RB001–RB003 (serializado por usuario con advisory lock) y triggers de propiedad
 // RB004 (drizzle/0001 y 0002). writeErrorMessage traduce esos errores. En el peor caso, el usuario
 // ve un error; nunca quedan datos inconsistentes. Dos pestañas editando la misma ruta: gana la
-// última escritura.
+// última escritura. El advisory lock del trigger de anidamiento se retiene hasta el final de la
+// transacción: en un caso raro (`updateRoute` que borra ítems y anida mientras otra transacción
+// anida la misma ruta) Postgres aborta una con `40P01` (deadlock); se traduce a un mensaje de reintento.
 /** Devuelve un mensaje de error o `null` si el borrador es válido para este usuario. */
 async function validateWrite(
   userId: string,

@@ -20,7 +20,9 @@ import {
 
 export type { RunVisit } from "@/lib/trip-run";
 export type TripRunState = { visits: RunVisit[]; currentPlaceId: string | null };
-export type VisitResult = { ok: true; trip: TripRunState | null } | { ok: false; error: string };
+export type VisitResult =
+  | { ok: true; trip: TripRunState | null; duplicate?: true }
+  | { ok: false; error: string };
 export type UndoVisitResult =
   | { ok: true; placeId: string; trip: TripRunState }
   | { ok: false; error: string };
@@ -136,7 +138,11 @@ async function recordVisit(
   if (!ctx.stopIds.includes(placeId)) return { ok: false, error: "Ese lugar no es parte del viaje." };
   const last = latestVisitByPlace(ctx.visits).get(placeId);
   if (status === "visited" && last?.status === "visited") {
-    return { ok: false, error: "Ya marcaste esta parada como visitada." };
+    return {
+      ok: true,
+      duplicate: true,
+      trip: { visits: ctx.visits, currentPlaceId: ctx.currentPlaceId },
+    };
   }
   if (status === "skipped" && last) return { ok: false, error: "Esta parada ya está marcada." };
 
@@ -158,6 +164,7 @@ async function recordVisit(
     .select({ one: sql`1` })
     .from(visits)
     .where(and(eq(visits.id, visit.id), eq(visits.userId, userId)));
+  let duplicate = false;
   try {
     // Idempotente sin restricción única: una parada admite varias filas (skip→visited, deshacer→marcar).
     const [lockRows, insertedRows] = await db.batch([
@@ -195,17 +202,20 @@ async function recordVisit(
     ]);
     if (lockRows.length === 0) return { ok: false, error: "El viaje no existe." };
     if (insertedRows.length === 0) {
-      return {
-        ok: false,
-        error:
-          status === "visited"
-            ? "Ya marcaste esta parada como visitada."
-            : "Esta parada ya está marcada.",
-      };
+      if (status !== "visited") return { ok: false, error: "Esta parada ya está marcada." };
+      duplicate = true;
     }
   } catch (err) {
     console.error(err);
     return { ok: false, error: "No se pudo guardar la visita. Intenta de nuevo." };
+  }
+  if (duplicate) {
+    const fresh = await loadTripContext(userId, tripId);
+    return {
+      ok: true,
+      duplicate: true,
+      trip: fresh ? { visits: fresh.visits, currentPlaceId: fresh.currentPlaceId } : null,
+    };
   }
   return { ok: true, trip: { visits: after, currentPlaceId: next } };
 }
