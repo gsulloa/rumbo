@@ -130,9 +130,15 @@ export async function listOpenRequests(
       and(eq(contentRequests.status, "in_progress"), sql`${contentRequests.claimedAt} < ${staleBefore()}`),
     ),
   ];
-  if (opts.kinds && opts.kinds.length > 0) {
-    conditions.push(inArray(contentRequests.kind, opts.kinds));
-  }
+  // route (#84) queda fuera hasta que el runner la soporte (#85).
+  conditions.push(
+    inArray(
+      contentRequests.kind,
+      opts.kinds && opts.kinds.length > 0
+        ? opts.kinds.filter((k) => k !== "route")
+        : ["guide", "stops", "audio"],
+    ),
+  );
   const rows = await db
     .select(requestSelect)
     .from(contentRequests)
@@ -380,7 +386,11 @@ export async function getPlaceForShow(
         with: { audios: true },
       },
       contentRequests: {
-        where: inArray(contentRequests.status, ["pending", "in_progress"]),
+        // route (#84) no es del lugar (solo punto de partida) y la procesa el runner de #85.
+        where: and(
+          inArray(contentRequests.status, ["pending", "in_progress"]),
+          inArray(contentRequests.kind, ["guide", "stops", "audio"]),
+        ),
         orderBy: [asc(contentRequests.createdAt)],
       },
     },

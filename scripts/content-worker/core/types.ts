@@ -1,7 +1,7 @@
 // Tipos compartidos del worker de contenido. Solo tipos: sin código de runtime.
 import type { AudioVariant } from "../../../src/db/schema.ts";
 
-export type RequestKind = "guide" | "stops" | "audio";
+export type RequestKind = "guide" | "stops" | "audio" | "route";
 export type RequestStatus = "pending" | "in_progress" | "done" | "failed";
 
 export type QueuePlace = {

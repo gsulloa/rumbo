@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Route as RouteIcon } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { GuideMarkdown } from "@/components/markdown/guide-markdown";
 import { AddToTripButton } from "@/components/places/add-to-trip-button";
@@ -103,6 +104,12 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
           <SavePlaceButton key={String(place.saved)} placeId={place.id} saved={place.saved} />
           <AddToTripButton placeId={place.id} name={place.name} />
           <DirectionsLink lat={place.lat} lng={place.lng} />
+          <Link
+            href={`/rutas/solicitar?desde=${place.id}`}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            <RouteIcon /> Solicitar una ruta desde aquí
+          </Link>
         </div>
       </header>
 

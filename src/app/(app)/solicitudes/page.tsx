@@ -9,6 +9,7 @@ import {
   REQUEST_STATUS_LABEL,
   type RequestStatus,
 } from "@/lib/content-requests";
+import { formatRouteBrief } from "@/lib/route-requests";
 import { requireUser } from "@/server/auth";
 import { listContentRequests } from "@/server/content-requests";
 
@@ -62,11 +63,17 @@ async function RequestsContent({
       <Card>
         <CardContent className="flex flex-col items-start gap-3 text-sm">
           <p className="text-muted-foreground">
-            No tienes solicitudes. Pídelas desde la ficha de un lugar.
+            No tienes solicitudes. Pídelas desde la ficha de un lugar o con «Solicitar ruta» en
+            Rutas.
           </p>
-          <Link href="/lugares" className={buttonVariants({ variant: "outline", size: "sm" })}>
-            Ir a Lugares
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/lugares" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              Ir a Lugares
+            </Link>
+            <Link href="/rutas" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              Ir a Rutas
+            </Link>
+          </div>
         </CardContent>
       </Card>
     );
@@ -80,12 +87,18 @@ async function RequestsContent({
             <Card>
               <CardContent className="flex flex-col gap-2">
                 <div className="flex items-start justify-between gap-2">
-                  <Link
-                    href={`/lugares/${item.place.slug}`}
-                    className="font-medium underline-offset-4 hover:underline"
-                  >
-                    {item.place.name}
-                  </Link>
+                  {item.kind === "route" ? (
+                    <span className="font-medium">
+                      Ruta · {item.brief?.area.name ?? "Sin zona"}
+                    </span>
+                  ) : item.place ? (
+                    <Link
+                      href={`/lugares/${item.place.slug}`}
+                      className="font-medium underline-offset-4 hover:underline"
+                    >
+                      {item.place.name}
+                    </Link>
+                  ) : null}
                   <span
                     className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${STATUS_CLASS[item.status]}`}
                   >
@@ -94,9 +107,27 @@ async function RequestsContent({
                 </div>
                 <p className="text-sm text-muted-foreground">
                   {REQUEST_KIND_LABEL[item.kind]}
-                  {item.guide ? ` · ${item.guide.title}` : ""}
+                  {item.kind === "route"
+                    ? `${item.brief ? ` · ${formatRouteBrief(item.brief)}` : ""}${item.place ? ` · Desde ${item.place.name}` : ""}`
+                    : item.guide
+                      ? ` · ${item.guide.title}`
+                      : ""}
                 </p>
                 {item.note ? <p className="text-sm">{item.note}</p> : null}
+                {item.kind === "route" && item.status === "done" ? (
+                  item.route ? (
+                    <div className="self-start">
+                      <Link
+                        href={`/rutas/${item.route.id}`}
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                      >
+                        Ver ruta: {item.route.name}
+                      </Link>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">La ruta ya no está disponible.</p>
+                  )
+                ) : null}
                 {item.status === "failed" && item.error ? (
                   <p className="text-sm text-destructive">{item.error}</p>
                 ) : null}

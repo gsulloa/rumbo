@@ -140,7 +140,11 @@ export async function getPlaceDetail(
         columns: { visitedAt: true },
       },
       contentRequests: {
-        where: inArray(contentRequests.status, ["pending", "in_progress"]),
+        // Las solicitudes route (#84) no son del lugar: el lugar solo es su punto de partida.
+        where: and(
+          inArray(contentRequests.status, ["pending", "in_progress"]),
+          inArray(contentRequests.kind, ["guide", "stops", "audio"]),
+        ),
         columns: { id: true, kind: true, guideId: true, status: true, userId: true },
       },
       userPlaces: {
@@ -156,7 +160,10 @@ export async function getPlaceDetail(
   return {
     ...rest,
     lastVisitAt: lastVisits[0]?.visitedAt ?? null,
-    openRequests: requests.map(({ userId: owner, ...r }) => ({ ...r, mine: owner === userId })),
+    // El filtro de la consulta ya excluye route (#84); el tipo de la columna no lo sabe.
+    openRequests: requests.flatMap(({ userId: owner, kind, ...r }) =>
+      kind === "route" ? [] : [{ ...r, kind, mine: owner === userId }],
+    ),
     saved: savedRows.length > 0,
   };
 }

@@ -158,6 +158,7 @@ export async function runApplyGuide(
           return `La solicitud está en estado ${req.status}`;
         }
         if (req.kind === "audio") return "La solicitud es de audio; usa `audio --request`";
+        if (req.kind === "route") return "La solicitud es de ruta; la resuelve el agente de rutas (#85)";
         if (inputs.some((i) => i.guide.placeSlug !== req.place.slug)) {
           return `Todas las guías deben ser del lugar '${req.place.slug}' de la solicitud`;
         }

@@ -4,10 +4,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { PlaceRequestState } from "@/lib/content-requests";
 import { requireUser } from "@/server/auth";
+import { ROUTE_NOTE_MAX, ROUTE_NOTE_MIN, routeBriefSchema } from "@/lib/route-requests";
 import {
   cancelContentRequest,
   createContentRequest,
+  createRouteRequest,
   type CreateRequestResult,
+  type CreateRouteRequestResult,
 } from "@/server/content-requests";
 import { getPlaceDetail, placeRequestStateFromDetail } from "@/server/guides";
 
@@ -23,6 +26,15 @@ const requestSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("stops"), placeId: z.uuid(), note: noteSchema }),
   z.object({ kind: z.literal("audio"), placeId: z.uuid(), guideId: z.uuid() }),
 ]);
+const routeRequestSchema = z.object({
+  note: z
+    .string()
+    .trim()
+    .min(ROUTE_NOTE_MIN, "Cuéntanos en al menos 10 caracteres qué ruta quieres.")
+    .max(ROUTE_NOTE_MAX, "El texto admite hasta 500 caracteres."),
+  brief: routeBriefSchema,
+  startPlaceId: z.uuid().nullable(),
+});
 const cancelSchema = z.object({ id: z.uuid() });
 
 const INVALID = "Datos inválidos.";
@@ -44,6 +56,21 @@ export async function requestContentAction(input: unknown): Promise<CreateReques
       : { kind: data.kind, placeId: data.placeId, note: data.note ?? null },
   );
   if (result.ok) revalidateRequests();
+  return result;
+}
+
+export async function requestRouteAction(input: unknown): Promise<CreateRouteRequestResult> {
+  const parsed = routeRequestSchema.safeParse(input);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    if (issue?.path[0] === "brief" && issue.path[1] === "area") {
+      return { ok: false, error: "Elige la zona de la ruta." };
+    }
+    return { ok: false, error: issue?.message ?? INVALID };
+  }
+  const userId = await requireUser();
+  const result = await createRouteRequest(userId, parsed.data);
+  if (result.ok) revalidatePath("/solicitudes");
   return result;
 }
 
