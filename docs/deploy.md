@@ -180,6 +180,87 @@ La migración aborta sola, sin cambiar nada (prechecks), si encuentra slugs de l
 
 **Verificación local de la migración (solo Docker, nunca Neon):** `scripts/db/global-catalog-seed.sql` crea datos representativos sobre el esquema `0006` (aplica `drizzle/0000`–`0006` con `psql -1`, luego el seed, luego `drizzle/0007_global_catalog.sql` y `scripts/db/global-catalog-check.sql`, que debe imprimir solo `PASS`). `scripts/db/verify-schema.sql` valida el esquema final (sin `FAIL` ni `SKIP` con `u1 ≠ u2`).
 
+### 0008_app_role (#82)
+
+Crea el rol `rumbo_app` (sin login, sin contraseña) con privilegios mínimos y activa RLS en `routes`/`route_items`. Es **compatible hacia atrás**: no cambia nada para el rol dueño y la app sigue igual hasta que exista `DATABASE_URL_APP`. Lo ejecuta el dueño u orquestador; el coder nunca toca Neon ni Vercel.
+
+Matriz de `rumbo_app` (derivada de `src/server/*`):
+
+| Tabla | SELECT | INSERT | UPDATE | DELETE |
+|---|---|---|---|---|
+| `places` | sí | sí (solo POIs) | no | no |
+| `guides`, `guide_audios` | sí | no | no | no |
+| `user_places`, `content_requests` | sí | sí | no | sí |
+| `routes`, `route_items` (RLS: solo filas propias, `user_id` no nulo) | sí | sí | sí | sí |
+| `trips`, `trip_items`, `visits` | sí | sí | sí | sí |
+
+Sin acceso a los schemas `drizzle` ni `neon_auth`. Toda tabla nueva que la app escriba necesita su `GRANT` en la migración que la crea.
+
+1. **Migrar** (antes o después del merge):
+
+   ```bash
+   vercel env pull .env.local --environment=production   # comprueba el host de DATABASE_URL_UNPOOLED
+   pnpm db:migrate
+   psql "$DATABASE_URL_UNPOOLED" -c "select rolname, rolcanlogin from pg_roles where rolname='rumbo_app'"   # una fila, rolcanlogin = f
+   ```
+
+2. **Contraseña** (texto plano: Neon no acepta hashes, así que no sirve `\password`). La contraseña viaja como variable de psql, no queda en el historial ni en el repo:
+
+   ```bash
+   PW=$(openssl rand -hex 24)
+   echo "ALTER ROLE rumbo_app WITH LOGIN PASSWORD :'pw';" | psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -v pw="$PW"
+   APP_URL=$(node -e 'const u=new URL(process.argv[1]);u.username="rumbo_app";u.password=process.argv[2];console.log(u.toString())' "$DATABASE_URL" "$PW")
+   ```
+
+   `DATABASE_URL` es la conexión pooled. Si aparece una `channel_binding` o parámetros extra, se conservan.
+
+3. **Probar la conexión con el rol** (si algo falla, no sigas: la app continúa con el rol dueño):
+
+   ```bash
+   psql "$APP_URL" -c "select count(*) from places"                    # un número
+   psql "$APP_URL" -c "delete from guides where false"                 # ERROR: permission denied for table guides
+   node -e 'import("@neondatabase/serverless").then(async ({neon}) => console.log(await neon(process.argv[1])`select count(*)::int as n from guides`))' "$APP_URL"   # [ { n: … } ] (driver HTTP de la app)
+   ```
+
+   Opcional, batería completa con el dueño (si `SET ROLE` falla por membresía: `GRANT rumbo_app TO CURRENT_USER`):
+
+   ```bash
+   psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -v u1=<tu id> -v u2=<tu id u otro> -f scripts/db/verify-app-role.sql 2>&1 | grep -E "PASS|FAIL|SKIP"
+   ```
+
+4. **Vercel:** crea `DATABASE_URL_APP` en **Production** (y en Preview solo si los previews usan esta misma base) y limpia las variables del shell:
+
+   ```bash
+   printf '%s' "$APP_URL" | vercel env add DATABASE_URL_APP production
+   unset PW APP_URL
+   ```
+
+5. **Redeploy** (merge de la PR #82 o *Redeploy* de `main`): el deploy toma la variable.
+6. **Smoke test:** guardar un POI desde «Explorar todo»; crear, editar y borrar una ruta propia; crear un viaje con una ruta curada; marcar una visita; solicitar y cancelar contenido; quitar y guardar un lugar. Vercel → Logs filtrando por `permission denied` y `42501`: no debe haber ninguno.
+7. **Rollback de la app:** `vercel env rm DATABASE_URL_APP production` y *Redeploy*: la app vuelve al rol dueño. Opcional: `ALTER ROLE rumbo_app NOLOGIN;` para cerrar el acceso. El rol y las políticas pueden quedarse: no afectan al dueño.
+8. **Rotar la contraseña:** repite 2-5.
+
+**Rollback completo de la migración** (solo si hay que eliminar el rol; antes quita `DATABASE_URL_APP` y redeploya):
+
+```sql
+BEGIN;
+DROP POLICY IF EXISTS "route_items_app_write" ON "route_items";
+DROP POLICY IF EXISTS "route_items_app_read" ON "route_items";
+DROP POLICY IF EXISTS "routes_app_write" ON "routes";
+DROP POLICY IF EXISTS "routes_app_read" ON "routes";
+ALTER TABLE "route_items" DISABLE ROW LEVEL SECURITY;
+ALTER TABLE "routes" DISABLE ROW LEVEL SECURITY;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES FROM rumbo_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM rumbo_app;
+REVOKE USAGE ON SCHEMA public FROM rumbo_app;
+DROP ROLE rumbo_app;
+COMMIT;
+```
+
+La fila de `drizzle.__drizzle_migrations` de `0008` se deja: borrarla solo haría que `pnpm db:migrate` reaplique `0008` (es idempotente) y no hace falta si se revierte también el código. Para volver a crear el rol más adelante, borra esa fila (`delete from drizzle.__drizzle_migrations where id = (select max(id) from drizzle.__drizzle_migrations)`, comprobando antes que es la de `0008`) y corre `pnpm db:migrate`.
+
+**Verificación local (solo Docker):** con `scripts/db/local-neon-auth-stub.sql`, `pnpm db:migrate` y luego `scripts/db/verify-app-role.sql` (todo `PASS`). Para probar el login real: `ALTER ROLE rumbo_app WITH LOGIN PASSWORD 'app-local'`.
+
 ### Si una migración aborta
 
 Cuando un precheck de la migración (`RAISE EXCEPTION`, p. ej. el de `0002_owner_checks`) aborta, `drizzle-kit migrate` sale con código 1 pero no imprime el mensaje de Postgres.
