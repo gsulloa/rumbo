@@ -210,6 +210,7 @@ test("Valencia (fixture real): top 30 sin ruido y con los monumentos clave", () 
   ]) {
     assert.ok(top.includes(t), `falta ${t}`);
   }
+  assert.ok(top.includes("Estación del Norte (Valencia)"), "falta Estación del Norte");
   for (const t of [
     "CaixaBank",
     "Cortes Valencianas",

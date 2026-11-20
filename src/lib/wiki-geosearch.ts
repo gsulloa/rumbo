@@ -84,6 +84,9 @@ export function buildGeosearchUrl(center: LatLng): string {
   );
 }
 
+/** Estaciones de ferrocarril con al menos tantos idiomas se consideran visitables. */
+export const WIKI_NOTABLE_STATION_LANGLINKS = 10;
+
 const NOISE_PREFIXES = [
   "anexo:",
   "estación ",
@@ -114,9 +117,11 @@ const NOISE_COORD_TYPES = new Set([
   "railwaystation",
 ]);
 
-export function isNoiseTitle(title: string): boolean {
+export function isNoiseTitle(title: string, allowStation = false): boolean {
   const t = title.trim().toLowerCase();
-  if (NOISE_PREFIXES.some((p) => t.startsWith(p))) return true;
+  if (NOISE_PREFIXES.some((p) => !(allowStation && p === "estación ") && t.startsWith(p))) {
+    return true;
+  }
   return /\(\d{3,4}(-\d{3,4})?\)$/.test(t);
 }
 
@@ -134,7 +139,7 @@ export const WIKI_NOISE_DESC_HEADS = [
   "centro de la universidad", "centro de formacion", "centro de educacion", "centro de estudios",
   "colegio oficial", "colegio profesional", "colegio publico", "colegio concertado",
   "colegio privado", "instituto de educacion", "hospital", "clinica", "centro de salud", "emisora",
-  "radio", "periodico", "diario", "cadena", "estacion", "apeadero", "linea", "parada",
+  "radio", "periodico", "diario", "cadena", "linea", "parada",
   "competicion", "torneo", "cuadro", "pintura", "obra pictorica", "serie", "pelicula", "libro",
   "novela", "cancion", "album", "archivo", "coleccion de documentos",
 ];
@@ -219,19 +224,24 @@ export function parseWikiGeosearch(json: unknown): WikiPlace[] {
     if (typeof lat !== "number" || typeof lng !== "number") continue;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
     if (Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
-    if (typeof coord.type === "string") {
-      const type = coord.type.split("(")[0].trim();
-      if (NOISE_COORD_TYPES.has(type)) continue;
-    }
-    if (isNoiseTitle(title)) continue;
     const description =
       typeof p.description === "string" && p.description.trim() !== ""
         ? p.description.trim().slice(0, 300)
         : null;
-    if (description !== null && isNoiseDescription(description)) continue;
-    if (description === null && isNoiseTitleWithoutDescription(title)) continue;
     const ll = p.langlinkscount;
     const langlinks = typeof ll === "number" && Number.isInteger(ll) && ll >= 0 ? ll : 0;
+    // Estaciones: solo las ferroviarias muy conocidas (p. ej. Estación del Norte) se salvan.
+    const notableStation =
+      description !== null &&
+      langlinks >= WIKI_NOTABLE_STATION_LANGLINKS &&
+      normalizeText(description).startsWith("estacion de ferrocarril");
+    if (typeof coord.type === "string" && !notableStation) {
+      const type = coord.type.split("(")[0].trim();
+      if (NOISE_COORD_TYPES.has(type)) continue;
+    }
+    if (isNoiseTitle(title, notableStation)) continue;
+    if (description !== null && isNoiseDescription(description)) continue;
+    if (description === null && isNoiseTitleWithoutDescription(title)) continue;
     if (seen.has(pageId)) continue;
     seen.add(pageId);
     const item = isRecord(p.pageprops) ? p.pageprops.wikibase_item : undefined;
