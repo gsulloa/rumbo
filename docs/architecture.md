@@ -234,7 +234,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 
 | Tabla | Columnas clave | Únicos | Notas |
 |---|---|---|---|
-| `places` | `slug`, `name`, `summary?`, `lat`, `lng`, `city?`, `country?`, `categories[]`, `sources`, `photos`, `estimated_visit_minutes`, `origin` (`curated`/`osm`), `osm_type?`, `osm_id?`, `osm_tags?` | `(user_id, slug)`, parcial `(user_id, osm_type, osm_id)` | Un lugar puede no tener guía. Checks de rangos lat/lng, minutos 1–600, slug. |
+| `places` | `slug`, `name`, `summary?`, `lat`, `lng`, `city?`, `country?`, `categories[]`, `sources`, `photos`, `estimated_visit_minutes`, `origin` (`curated`/`osm`/`wikipedia`), `osm_type?`, `osm_id?`, `osm_tags?`, `wikidata_id?` | `(user_id, slug)`, parcial `(user_id, osm_type, osm_id)`, parcial `(user_id, wikidata_id)` | Un lugar puede no tener guía. Checks de rangos lat/lng, minutos 1–600, slug. |
 | `guides` | `place_id`, `slug`, `language`, `title`, `summary`, `body`, `script_long`, `script_short?`, `sources`, `content_version`, `content_hash` | `(user_id, slug)`, `(place_id, language)` | Audioguía de un lugar. |
 | `guide_audios` | `guide_id`, `variant` (`long`/`short`), `url`, `duration_seconds`, `bytes`, `sha256`, `content_version` | `(guide_id, variant)` | Solo metadatos; el audio vive en Vercel Blob. |
 | `routes` | `slug?`, `name`, `description?`, `walking_speed_kmh` | parcial `(user_id, slug)` | Contenedor jerárquico. |
@@ -262,6 +262,9 @@ Un solo nivel. El trigger `route_items_nesting` rechaza con códigos propios: `R
 ### OSM
 `origin = 'osm'` exige `osm_id`; `osm_type` y `osm_id` van juntos. Un lugar `curated` puede conservar `osm_type`/`osm_id` (adopción de RB-3). Único parcial `(user_id, osm_type, osm_id)`.
 
+### Wikipedia (#49)
+`origin = 'wikipedia'` exige `wikidata_id` (QID, `^Q[1-9][0-9]*$`); dedupe por `(user_id, wikidata_id)`. Solo se guardan nombre, coordenadas, QID y fuentes (Wikipedia CC BY-SA 4.0 / Wikidata CC0), sin texto de artículos; slug `<nombre>-wd-<qid>`. El botón «Agregar a la biblioteca» aparece tras «Ver de cerca» cuando el destacado no tiene pareja OSM. Los checks comparan `origin::text` porque `ADD VALUE` no se puede usar en la misma transacción que lo crea (`drizzle-kit migrate` aplica todo en una).
+
 ## Formato de contenido (RB-2)
 
 El contenido (lugares, audioguías y rutas) se escribe como JSON en `content/` y se valida con schemas zod
@@ -274,8 +277,8 @@ y [tts.md](./tts.md).
 `pnpm content-import` (`scripts/content-import/`) es un CLI local, fuera de Next. Usa postgres.js (TCP,
 conexión directa) con `drizzle-orm/postgres-js` en vez de `neon-http`, para tener transacciones reales:
 cada recurso se escribe en una transacción y se puede verificar contra un Postgres en Docker. La
-validación es todo o nada (si algo es inválido o `stale`, no se escribe nada). Un lugar `osm` existente
-se adopta por su referencia OSM conservando su `id`. Los MP3 van a Vercel Blob con pathname inmutable
+validación es todo o nada (si algo es inválido o `stale`, no se escribe nada). Un lugar `osm` o `wikipedia` existente
+se adopta por su referencia OSM o QID de Wikidata conservando su `id`. Los MP3 van a Vercel Blob con pathname inmutable
 (`audio/<guía>/<variante>-<sha8>.mp3`) y sha256 en `guide_audios` para no resubir. Nunca borra. Detalle
 en [content-import.md](./content-import.md).
 

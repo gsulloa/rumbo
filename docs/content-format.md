@@ -25,6 +25,7 @@ Los objetos son **estrictos**: una clave desconocida es un error (atrapa typos c
   puede haber una guía por `(placeSlug, language)`.
 - Coordenadas WGS84 en grados decimales (`lat` primero, 6 decimales). `0,0` está prohibido.
 - `osm` sirve para enlazar con un lugar ya agregado desde «Explorar todo».
+- `wikidata` sirve para enlazar con un lugar guardado desde un destacado de Wikipedia.
 - Carpeta y slug deben coincidir (`places/<slug>/place.json`, `routes/<slug>.json`, y el `placeSlug` de
   la guía con su carpeta).
 
@@ -45,6 +46,7 @@ Los objetos son **estrictos**: una clave desconocida es un error (atrapa typos c
 | `photos` | `{url, credit, license}[]` | no | `url` https | `places.photos` |
 | `sources` | `{title, url, accessedAt, license?}[]` | sí | ≥ 1, `url` https, `accessedAt` AAAA-MM-DD | `places.sources` |
 | `osm` | `{type, id}` | no | `type` node/way/relation, `id` entero > 0 | `places.osm_type` / `places.osm_id` |
+| `wikidata` | `string` | no | `^Q[1-9][0-9]*$` (p. ej. `Q1192737`) | `places.wikidata_id` |
 
 Categorías permitidas: `iglesia`, `museo`, `plaza`, `edificio-historico`, `mirador`, `parque`,
 `mercado`, `monumento`, `barrio`, `puerta-muralla`, `puente`, `sinagoga`, `mezquita`.
@@ -100,7 +102,7 @@ ruta que no contiene rutas) y sin ciclos (incluida la autorreferencia).
 - Ruta: upsert por slug y reemplazo de ítems.
 - **Nunca borra** lugares, guías, rutas ni visitas (archivo eliminado ≠ borrado).
 - Dry-run por defecto; `--commit` para escribir.
-- `adopt`: si el slug no existe pero `osm` coincide con un lugar importado desde OSM, se actualiza ese
+- `adopt`: si el slug no existe pero `osm` o `wikidata` coincide con un lugar importado desde OSM o Wikipedia, se actualiza ese
   lugar (conserva su `id`) y pasa a `curated`.
 - `stale`: una guía con `contentVersion` menor que la de la DB bloquea la importación (`--force` la permite).
 - `missing`: audio declarado sin archivo: aviso; el texto se importa igual.

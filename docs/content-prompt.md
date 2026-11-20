@@ -22,6 +22,7 @@ Estructura exacta (no agregues claves):
   "summary": "Máx. 200 caracteres, español neutro",
   "location": { "lat": 0.000000, "lng": 0.000000 },
   "address": "Opcional",
+  "wikidata": "Q… (opcional)",
   "city": "{{CIUDAD}}",
   "country": "{{PAIS_ISO2}}",
   "categories": ["una o más de la lista cerrada"],
@@ -36,9 +37,10 @@ Reglas:
 - Coordenadas comprobadas en OpenStreetMap o Wikipedia, con 6 decimales y `lat` primero.
 - `categories` solo de: iglesia, museo, plaza, edificio-historico, mirador, parque, mercado,
   monumento, barrio, puerta-muralla, puente, sinagoga, mezquita.
+- `wikidata`: QID del artículo (p. ej. Q1192737) si lo verificas en wikidata.org.
 - `estimatedVisitMinutes` entero entre 5 y 240.
 - `sources`: URLs https reales y verificables; `accessedAt` = fecha de hoy.
-- Si no sabes un dato opcional (`address`, `osm`, `photos`), omítelo. No inventes.
+- Si no sabes un dato opcional (`address`, `osm`, `wikidata`, `photos`), omítelo. No inventes.
 ````
 
 ## Plantilla B — `guide.es.json`
