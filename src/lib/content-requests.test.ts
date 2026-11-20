@@ -4,8 +4,10 @@ import {
   decodeRequestCursor,
   encodeRequestCursor,
   hasCurrentLongAudio,
+  mapRequestOptions,
   openRequestFor,
   type OpenRequest,
+  type PlaceRequestState,
 } from "./content-requests.ts";
 
 const ID = "3f2b8c1e-5d4a-4b6f-9a7e-1c2d3e4f5a6b";
@@ -54,4 +56,50 @@ test("hasCurrentLongAudio", () => {
   );
   assert.equal(hasCurrentLongAudio({ contentVersion: 1, audios: [{ variant: "long" }] }), false);
   assert.equal(hasCurrentLongAudio({ contentVersion: 1, audios: [] }), false);
+});
+
+const state = (over: Partial<PlaceRequestState> = {}): PlaceRequestState => ({
+  placeId: "p1",
+  guideId: null,
+  needsAudio: false,
+  hasStops: false,
+  openRequests: [],
+  ...over,
+});
+
+test("mapRequestOptions: sin guía ni puntos", () => {
+  const o = mapRequestOptions(state());
+  assert.equal(o.length, 1);
+  assert.equal(o[0].kind, "guide");
+  assert.equal(o[0].label, "Solicitar guía");
+});
+
+test("mapRequestOptions: sin guía y con puntos", () => {
+  assert.deepEqual(mapRequestOptions(state({ hasStops: true })), []);
+});
+
+test("mapRequestOptions: con guía, audio pendiente y sin puntos", () => {
+  const o = mapRequestOptions(state({ guideId: "g1", needsAudio: true }));
+  assert.deepEqual(
+    o.map((x) => x.kind),
+    ["audio", "guide", "stops"],
+  );
+});
+
+test("mapRequestOptions: con guía al día y con puntos", () => {
+  const o = mapRequestOptions(state({ guideId: "g1", hasStops: true }));
+  assert.deepEqual(
+    o.map((x) => x.kind),
+    ["guide"],
+  );
+});
+
+test("mapRequestOptions: solicitud abierta", () => {
+  const open: OpenRequest[] = [
+    { id: "1", kind: "guide", guideId: null, status: "in_progress" },
+    { id: "2", kind: "audio", guideId: "otra", status: "pending" },
+  ];
+  const o = mapRequestOptions(state({ guideId: "g1", needsAudio: true, openRequests: open }));
+  assert.equal(o.find((x) => x.kind === "guide")?.open?.status, "in_progress");
+  assert.equal(o.find((x) => x.kind === "audio")?.open, null);
 });

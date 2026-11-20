@@ -13,7 +13,11 @@ import {
   type PlaceSource,
 } from "@/db/schema";
 import { SLUG_REGEX } from "@/lib/content/common";
-import type { OpenRequest } from "@/lib/content-requests";
+import {
+  hasCurrentLongAudio,
+  type OpenRequest,
+  type PlaceRequestState,
+} from "@/lib/content-requests";
 import { splitSiteGuides } from "@/lib/site-stops";
 
 export type GuideAudioInfo = {
@@ -148,4 +152,16 @@ export async function getPlaceDetail(
 
 export function pickGuide(guideList: GuideDetail[], language = "es"): GuideDetail | null {
   return splitSiteGuides(guideList, language).overview;
+}
+
+/** Estado de solicitudes de un lugar a partir de su detalle (sin consultas). */
+export function placeRequestStateFromDetail(d: PlaceDetail, language = "es"): PlaceRequestState {
+  const { overview, stops } = splitSiteGuides(d.guides, language);
+  return {
+    placeId: d.id,
+    guideId: overview?.id ?? null,
+    needsAudio: overview ? !hasCurrentLongAudio(overview) : false,
+    hasStops: stops.length > 0,
+    openRequests: d.openRequests,
+  };
 }

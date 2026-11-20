@@ -2,12 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import type { PlaceRequestState } from "@/lib/content-requests";
 import { requireUser } from "@/server/auth";
 import {
   cancelContentRequest,
   createContentRequest,
   type CreateRequestResult,
 } from "@/server/content-requests";
+import { getPlaceDetail, placeRequestStateFromDetail } from "@/server/guides";
 
 const noteSchema = z
   .string()
@@ -43,6 +45,17 @@ export async function requestContentAction(input: unknown): Promise<CreateReques
   );
   if (result.ok) revalidateRequests();
   return result;
+}
+
+export async function getPlaceRequestStateAction(
+  placeId: unknown,
+): Promise<PlaceRequestState | null> {
+  const parsed = z.uuid().safeParse(placeId);
+  if (!parsed.success) return null;
+  const userId = await requireUser();
+  const d = await getPlaceDetail(userId, parsed.data);
+  if (!d) return null;
+  return placeRequestStateFromDetail(d);
 }
 
 export async function cancelContentRequestAction(

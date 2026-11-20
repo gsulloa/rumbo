@@ -1,12 +1,15 @@
 "use client";
 
 import { useTransition } from "react";
-import { Check, Plus, ZoomIn } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Check, FileText, Plus, ZoomIn } from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { requestContentAction } from "@/app/actions/content-requests";
 import { addWikipediaPlaceToLibrary } from "@/app/actions/wikipedia-places";
 import { wikiArticleUrl, wikiLabel, type WikiPlace } from "@/lib/wiki-geosearch";
 import type { WikipediaPlaceMatch } from "@/server/wikipedia-places";
+import { PlaceRequestsLoader } from "./map-place-requests";
 import { useTripDraft } from "./use-trip-draft";
 
 const linkClass = buttonVariants({ variant: "outline", size: "sm" });
@@ -25,8 +28,38 @@ export function WikiHighlightSheet({
   onZoomIn: () => void;
   onAdded: (place: WikipediaPlaceMatch) => void;
 }) {
+  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { addItem, hasItem } = useTripDraft();
+
+  function saveAndRequest() {
+    if (!place.wikidata) return;
+    const wikidata = place.wikidata;
+    startTransition(async () => {
+      const r = await addWikipediaPlaceToLibrary({
+        pageId: place.pageId,
+        title: place.title,
+        wikidata,
+        lat: place.lat,
+        lng: place.lng,
+      });
+      if (!r.ok) {
+        toast.error(r.error);
+        return;
+      }
+      const q = await requestContentAction({ kind: "guide", placeId: r.place.id });
+      onAdded(r.place);
+      if (!q.ok) {
+        toast.error(`Guardado en tu biblioteca, pero no se pudo solicitar la guía: ${q.error}`);
+      } else if (q.duplicate) {
+        toast.info("Guardado. Ya tenías una solicitud de guía abierta");
+      } else {
+        toast.success("Guardado y guía solicitada", {
+          action: { label: "Ver", onClick: () => router.push("/solicitudes") },
+        });
+      }
+    });
+  }
 
   function add() {
     if (!place.wikidata) return;
@@ -80,24 +113,32 @@ export function WikiHighlightSheet({
       </div>
       {osmChecked ? (
         saved ? (
-          <Button
-            disabled={inTrip}
-            onClick={() => addItem({ kind: "place", id: saved.id, name: saved.name })}
-          >
-            {inTrip ? (
-              <>
-                <Check /> En el viaje
-              </>
-            ) : (
-              <>
-                <Plus /> Agregar al viaje
-              </>
-            )}
-          </Button>
+          <>
+            <Button
+              disabled={inTrip}
+              onClick={() => addItem({ kind: "place", id: saved.id, name: saved.name })}
+            >
+              {inTrip ? (
+                <>
+                  <Check /> En el viaje
+                </>
+              ) : (
+                <>
+                  <Plus /> Agregar al viaje
+                </>
+              )}
+            </Button>
+            <PlaceRequestsLoader key={saved.id} placeId={saved.id} />
+          </>
         ) : place.wikidata ? (
-          <Button disabled={pending} onClick={add}>
-            <Plus /> {pending ? "Agregando…" : "Agregar a la biblioteca"}
-          </Button>
+          <>
+            <Button disabled={pending} onClick={add}>
+              <Plus /> {pending ? "Agregando…" : "Agregar a la biblioteca"}
+            </Button>
+            <Button variant="outline" disabled={pending} onClick={saveAndRequest}>
+              <FileText /> Guardar y solicitar guía
+            </Button>
+          </>
         ) : (
           <p className="text-sm text-muted-foreground">
             Este artículo no tiene identificador de Wikidata; no se puede guardar.
