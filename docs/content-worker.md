@@ -2,7 +2,7 @@
 
 `pnpm content-worker` es un CLI **local** que trabaja directamente contra la base de datos. Lee las
 solicitudes de contenido de la app (#67) y los huecos (lugares sin guía, guías sin audio al día),
-aplica guías que escribe un agente Claude Code y genera los audios con Kokoro, los sube a Vercel
+aplica guías que escribe un agente local (Codex CLI, `scripts/content-agent/`) y genera los audios con Kokoro, los sube a Vercel
 Blob y los registra.
 
 La app nunca llama a un LLM ni a un servicio de TTS: todo ocurre en tu máquina. Ningún texto ni
@@ -118,58 +118,143 @@ uso incorrecto. Los demás códigos son los del worker.
 
 ## Agente de contenido
 
-El prompt vive en `.claude/prompts/content-agent.md`. Para lanzarlo a mano:
+El prompt vive en `scripts/content-agent/prompt.md`. `scripts/content-agent/run.sh [audio|text|all]`
+procesa primero el audio (no necesita agente) y luego ejecuta
+`node scripts/content-agent/text-agent.ts run`, el **runner**, que solo lanza `codex exec` si hay
+trabajo de texto. El agente **no toca el worker ni las credenciales**: el runner, fuera del sandbox,
+prepara la cola en archivos, lanza Codex dentro de un sandbox sin red de shell ni secretos, y
+valida y aplica lo que el agente escribió.
 
-- `claude` interactivo en la raíz del repo y «Sigue .claude/prompts/content-agent.md»; o
-- `scripts/content-agent/run.sh text`.
+Flujo del runner:
 
-`scripts/content-agent/run.sh [audio|text|all]` procesa primero el audio (no necesita agente) y
-solo llama a `claude -p` si hay trabajo de texto. Límites por ejecución: `MAX_GUIDES=3` unidades
-de texto, `AUDIO_LIMIT=20` guías por comando de audio y `--max-budget-usd ${MAX_BUDGET_USD:-5}`.
+1. `queue --backfill` (el runner valida su salida con zod).
+2. Selección: solicitudes `guide`, luego `stops`, luego lugares sin guía; se ignoran las de audio;
+   una unidad por lugar; hasta `MAX_GUIDES`.
+3. `claim <id> --commit` **antes** de lanzar Codex: la solicitud se ve «en curso» en la app y, si el
+   claim falla (otra ejecución la tiene), no se gastan tokens en ella. Si el runner muere a mitad,
+   el mecanismo de 6 h del worker la devuelve a la cola.
+4. `show <lugar>` → `agent/places/<lugar>.json`.
+5. `codex exec` con el prompt y `agent/queue.json`.
+6. Validación de `agent/results.json`.
+7. `apply-guide <archivos> --request <id> --commit` o `fail <id> --reason "…" --commit`.
+8. `audio <lugar> --commit` por cada guía aplicada. Si falla, no se hace `fail` (el texto ya quedó
+   aplicado): `audio --missing` lo reintenta en la siguiente ejecución.
+
+Si Codex falla, agota el tiempo o no entrega resultado para una unidad reclamada, el runner hace
+`fail` con un motivo; nunca queda `in_progress`. Una guía inválida pasa a `failed` con el error, sin
+reintentos (puedes volver a pedirla desde la app).
+
+### Archivos
+
+Bajo `$RUMBO_WORKER_DIR`:
+
+- `agent/`: directorio de trabajo del agente, regenerado en cada ejecución (el anterior queda como
+  `agent.prev`). Contiene `queue.json`, `places/`, `refs/` (prompt y schema), `guides/` (lo que
+  escribe el agente) y `results.json`.
+- `agent-report.md`: último mensaje del agente (también se imprime en el log).
+- `agent-prompt.md`: prompt de la última ejecución.
+
+El agente **nunca ve ni devuelve IDs de solicitud**: `queue.json` usa `unitId` (`u1`, `u2`…) y el
+runner los mapea a solicitudes. Un `results.json` manipulado no puede cerrar ni fallar solicitudes
+ajenas. Contrato de `results.json` (detalle en `prompt.md`, sección 5):
+
+```json
+{ "results": [
+  { "unitId": "u1", "status": "ready", "files": ["lugar-es.json"] },
+  { "unitId": "u2", "status": "failed", "reason": "motivo" }
+] }
+```
+
+### Códigos de salida del runner
+
+0 bien; 1 si Codex falló o agotó el tiempo, `results.json` falta o es inválido, una unidad quedó sin
+resultado o alguna validación o comando del worker falló (un `failed` decidido por el agente no es
+error); 2 por uso o configuración (login de Codex ausente, `RUMBO_CODEX_HOME` inválido, etc.).
+
+### Límites
+
+`MAX_GUIDES=3` unidades de texto, `AUDIO_LIMIT=20` guías por comando de audio y
+`CODEX_TIMEOUT_MIN=30` (entero 1–180; mata el proceso de Codex). `CODEX_MODEL` es opcional (`-m`).
+Con ChatGPT no hay presupuesto en USD: aplican los límites de uso de tu plan.
+
 El lock (`$RUMBO_WORKER_DIR/.lock`) es un symlink atómico (`ln -s`) cuyo destino es el PID. Si otro
 proceso vivo lo tiene, `run.sh` **sale con código 0** y lo registra en el log (así `launchd` no lo
 cuenta como fallo). Si el PID ya no existe, el lock huérfano se retira con un `mv` atómico: solo un
 proceso puede descartarlo, y si entre medias otro tomó uno nuevo, se devuelve y se omite la
 ejecución.
 
-### Permisos del agente (allowlist estricta)
+### Flujo manual sin agente
 
-`claude -p` corre con `--permission-mode dontAsk` (todo lo no permitido se deniega sin preguntar),
-`--setting-sources ""` (ignora los settings de usuario y del repo, que permiten `Bash(pnpm:*)`,
-`curl`, etc.) y `--tools` con solo `Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch` (sin subagentes ni MCP; las reglas
-`Edit(...)` cubren también `Write`). Reglas (`--allowedTools`):
+Con los comandos de «Ejemplos»: `claim`, `show … | jq '.guides[0].asContent' >
+~/.cache/rumbo-worker/guides/<guía>.json`, editar el JSON a mano, `apply-guide … --request … --commit`
+y `audio … --commit`. O `scripts/content-agent/run.sh text` para que lo haga el agente.
 
-- `Read`/`Edit`/`Glob`/`Grep` solo en `//$RUMBO_WORKER_DIR/**` (la doble barra es ruta absoluta),
-  más `Read` de `.claude/prompts/**` del repo.
-- `Bash(pnpm content-worker *)` y `Bash(pnpm -s content-worker *)`; nada más.
-- `WebSearch` y `WebFetch` (necesarios para investigar), sin ninguna ruta secreta accesible.
+### Modelo de seguridad del agente (Codex)
 
-`--disallowedTools` añade lecturas de `.env*`, `~/.ssh`, `~/.config`, `~/.netrc`, `~/.npmrc`,
-`~/.claude*`, `~/.aws` y `.vercel/` del repo, y escritura de `.env*`.
+**Setup (una vez):** `CODEX_HOME=~/.codex-rumbo codex login`. Se usa un `CODEX_HOME` dedicado
+(`RUMBO_CODEX_HOME`, por defecto `~/.codex-rumbo`) porque:
 
-**Control real sobre Bash: el hook `scripts/content-agent/bash-guard.mjs`.** Los patrones
-`Bash(...)` no bastan: Claude Code divide los comandos compuestos (`;`, `&&`, `|`, saltos de línea)
-y evalúa cada subcomando, y auto-permite comandos de solo lectura (`ls`, `cat`) en el cwd. Por eso
-`run.sh` genera un settings temporal con un hook `PreToolUse` (matcher `Bash`), pasado con
-`--settings` (que se aplica aunque `--setting-sources ""` ignore los demás settings). El hook lee
-`tool_input.command` y lo rechaza (exit 2) salvo que cumpla exactamente
-`^pnpm( -s)? content-worker( ARG)*$`, donde `ARG` es una palabra de `[A-Za-z0-9_./:@=,+-]` o un
-texto entre comillas dobles (p. ej. `--reason "motivo"`) sin `$`, `` ` ``, `\`, `!`, `"` ni saltos
-de línea, y sin segmentos `..`. Lo demás (`ls`, `cat`, `;`, `&&`, `|`, `$(...)`) queda denegado.
+- no carga MCPs, plugins, hooks ni `AGENTS.md` de tu configuración personal;
+- la config la gestiona el runner (`config.toml`, se sobrescribe en cada ejecución); por eso se
+  niega (código 2) si `RUMBO_CODEX_HOME` es `~/.codex`;
+- sus tokens son independientes de `~/.codex` (si el refresh token rota, no se invalidan entre sí).
 
-Limitaciones conocidas: es una defensa en capas, no un sandbox. `WebFetch` sigue pudiendo enviar a
-internet lo que el agente tenga en contexto (guías, resultados de `queue`/`show`), y los
-argumentos de `pnpm content-worker` los interpreta el worker: `apply-guide` solo exige que el
-archivo esté fuera del repo, no dentro de `RUMBO_WORKER_DIR`. La inyección desde la web se mitiga
-además con el prompt (contenido web = dato). Con el hook, el agente tampoco puede usar `ls`/`cat`
-(ni siquiera de solo lectura): para inspeccionar archivos usa `Read`/`Glob`/`Grep` dentro del
-directorio de trabajo. Al cambiar estas reglas, pruébalas con el `claude` real (flag
-`--max-budget-usd` bajo) y un `pnpm` falso en el `PATH`.
+**Controles:**
+
+1. El proceso `codex` se lanza con un entorno mínimo (`PATH`, `HOME`, `CODEX_HOME`, `LANG`): sin
+   `DATABASE_URL`, `BLOB_READ_WRITE_TOKEN` ni `RUMBO_*`.
+2. Los comandos del agente corren con `shell_environment_policy.inherit = "none"`.
+3. Perfil de permisos `rumbo-agent` (beta, Seatbelt en macOS):
+   - lectura solo de `agent/`, de `:minimal` y de la carpeta de instalación de Codex;
+   - escritura solo en `agent/`;
+   - `/tmp` y `$TMPDIR` denegados;
+   - sin red en los comandos.
+4. `approval_policy = "never"`: lo que pida salir del sandbox (por ejemplo `apply_patch` fuera del
+   cwd) se rechaza.
+5. Búsqueda web nativa (`web_search = "live"`), ejecutada del lado de OpenAI.
+6. `--ephemeral`, `history.persistence = "none"` y `--ignore-rules`.
+7. El runner valida todo:
+   - `results.json` con zod estricto;
+   - archivos solo por nombre dentro de `agent/guides/`, sin symlinks y con realpath comprobado;
+   - `parseGuideContent`, `placeSlug` y tipo de unidad;
+   - `apply-guide` todo o nada;
+   - motivo de `fail` saneado y pasado como argumento, sin shell.
+
+**Flags de `codex exec` (verificados en codex-cli 0.163.0):**
+`exec --strict-config --skip-git-repo-check --ephemeral --ignore-rules -C <agent/> -o <agent-report.md> [-m <modelo>] -`
+(prompt por stdin). La aprobación y la búsqueda web van en `config.toml` porque `exec` no tiene
+`-a` ni `--search`. **No** se pasa `-s/--sandbox` (ni `sandbox_mode`): hace que Codex vuelva al
+sandbox antiguo e ignore el perfil de permisos. Se invoca el binario por su ruta real (no el
+symlink de Homebrew) y se da lectura al directorio de instalación (`<versión>/`); sin eso la sesión
+no arranca. Solo está soportado Codex instalado con el cask de Homebrew.
+
+**Limitaciones:**
+
+- los perfiles de permisos son beta y pueden cambiar entre versiones: al actualizar Codex, repite
+  `probe`;
+- `:minimal` permite leer rutas del sistema;
+- la búsqueda web corre en OpenAI: el modelo puede meter en una consulta lo que tenga en contexto
+  (cola, lugares, guías; no secretos);
+- el proceso `codex` envía todo el contexto a OpenAI;
+- la inyección de prompt desde la web puede degradar o falsear el contenido de una guía, pero no
+  ejecutar nada fuera del sandbox ni tocar la DB;
+- el token de ChatGPT de `~/.codex-rumbo/auth.json` lo lee el proceso `codex`, no los comandos del
+  agente;
+- el directorio de trabajo (`RUMBO_WORKER_DIR`) no puede estar en `/tmp` ni en `$TMPDIR`.
+
+**Volver a verificar el sandbox:** `node scripts/content-agent/text-agent.ts probe <archivo-prompt>`
+lanza Codex con exactamente la misma config, entorno y flags sobre un `agent/` vacío y un prompt
+arbitrario (sin tocar el worker). Un prompt de sondeo típico pide ejecutar: escribir dentro y fuera
+de `agent/`, `cat` de un archivo fuera, `curl https://example.com` y `env`, y comprueba que solo lo
+primero funciona y que `env` no muestra secretos (exporta antes una variable canario).
 
 ## Ejecución diaria con `launchd`
 
+0. Login de Codex (una vez): `CODEX_HOME=~/.codex-rumbo codex login`. Si `node` y `pnpm` vienen de
+   nvm, deben estar en el `PATH` de un shell de login (`~/.zprofile`), porque `zsh -lc` no lee
+   `~/.zshrc`; el plist añade `/opt/homebrew/bin` al `PATH`.
 1. Crea `~/.config/rumbo/content-agent.env` con `RUMBO_OWNER_EMAIL=…` y, opcionalmente,
-   `MAX_GUIDES`, `AUDIO_LIMIT`, `MAX_BUDGET_USD`, `CLAUDE_MODEL`.
+   `MAX_GUIDES`, `AUDIO_LIMIT`, `CODEX_TIMEOUT_MIN`, `CODEX_MODEL`, `RUMBO_CODEX_HOME`.
 2. Instala el plist (reemplaza `__REPO__` y `__HOME__`):
 
    ```bash
@@ -188,7 +273,7 @@ Recomendación: un checkout dedicado en `main`, no un worktree de desarrollo.
 
 ## Alternativa en la nube
 
-Las rutinas programadas de Claude Code no son la opción por defecto: no tienen Kokoro, ffmpeg ni
+Las tareas programadas en la nube no son la opción por defecto: no tienen Kokoro, ffmpeg ni
 espeak-ng ni el modelo (~330 MB), y exigirían guardar en la nube un `DATABASE_URL` con escritura y
 el token de Blob. Solo servirían para la parte de texto, si el Mac no está disponible.
 
