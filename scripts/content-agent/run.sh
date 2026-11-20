@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Uso: scripts/content-agent/run.sh [audio|text|all]   (por defecto: all)
-# audio: solicitudes de audio + guías sin audio (sin agente). text: agente Claude Code solo si hay trabajo.
+# audio: solicitudes de audio + guías sin audio (sin agente). text: agente Codex (scripts/content-agent/text-agent.ts) solo si hay trabajo.
 set -euo pipefail
 MODE="${1:-all}"
 case "$MODE" in audio|text|all) ;; *) echo "Uso: $0 [audio|text|all]" >&2; exit 2 ;; esac
@@ -56,35 +56,9 @@ if [ "$MODE" != "text" ]; then
   pnpm -s content-worker audio --missing --commit --limit "${AUDIO_LIMIT:-20}" || status=$?
 fi
 if [ "$MODE" != "audio" ]; then
-  pending="$(pnpm -s content-worker queue --backfill --count text)" || { status=$?; pending=0; }
-  if [ "${pending:-0}" -gt 0 ]; then
-    # Allowlist estricta (ver docs/content-worker.md). --permission-mode dontAsk deniega lo no
-    # permitido; --setting-sources "" ignora los settings de usuario y del repo (que permiten
-    # Bash(pnpm:*) y curl); --tools limita las herramientas. Los permisos por patrón de Bash NO
-    # impiden encadenar comandos (Claude Code evalúa cada subcomando y auto-permite ls/cat en el
-    # cwd), así que bash-guard.mjs, un hook PreToolUse pasado por --settings, rechaza todo Bash
-    # que no sea exactamente `pnpm [-s] content-worker <args seguros>`.
-    W="$RUMBO_WORKER_DIR"
-    HOOK_SETTINGS="$(mktemp "${TMPDIR:-/tmp}/rumbo-agent-settings.XXXXXX")"
-    printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node %s/scripts/content-agent/bash-guard.mjs"}]}]}}\n' "$REPO" > "$HOOK_SETTINGS"
-    ALLOWED="Bash(pnpm content-worker *),Bash(pnpm -s content-worker *),Read(/$W/**),Edit(/$W/**),Glob(/$W/**),Grep(/$W/**),Read(/$REPO/.claude/prompts/**),WebSearch,WebFetch"
-    DENIED="Read(**/.env*),Edit(**/.env*),Read(~/.ssh/**),Read(~/.config/**),Read(~/.netrc),Read(~/.npmrc),Read(~/.claude*/**),Read(~/.aws/**),Read(/$REPO/.env*),Read(/$REPO/.vercel/**)"
-    claude -p "$(cat .claude/prompts/content-agent.md)
-
-Parámetros de esta ejecución: MAX_GUIDES=${MAX_GUIDES:-3}. RUMBO_WORKER_DIR=$RUMBO_WORKER_DIR. Fecha: $(date +%F)." \
-      --permission-mode dontAsk \
-      --setting-sources "" \
-      --settings "$HOOK_SETTINGS" \
-      --tools "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" \
-      --allowedTools "$ALLOWED" \
-      --disallowedTools "$DENIED" \
-      --add-dir "$RUMBO_WORKER_DIR" \
-      --max-budget-usd "${MAX_BUDGET_USD:-5}" \
-      ${CLAUDE_MODEL:+--model "$CLAUDE_MODEL"} || status=$?
-    rm -f "$HOOK_SETTINGS"
-  else
-    echo "Sin trabajo de texto: no se invoca a claude."
-  fi
+  # El runner prepara la cola, lanza Codex sin secretos ni red de shell y aplica lo validado
+  # (ver docs/content-worker.md, «Modelo de seguridad»).
+  node scripts/content-agent/text-agent.ts run || status=$?
 fi
 if [ -n "$(git status --porcelain)" ]; then echo "aviso: el repo quedó con cambios; revisa git status" >&2; status=1; fi
 echo "== fin (código $status) =="
