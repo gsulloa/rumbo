@@ -6,7 +6,7 @@ import { LibraryList } from "@/components/places/library-list";
 import { LibrarySearch } from "@/components/places/library-search";
 import { libraryHref, parseLibraryFilters, type LibraryFilters } from "@/lib/library";
 import { requireUser } from "@/server/auth";
-import { getLibrary, LIBRARY_LIMIT } from "@/server/library";
+import { getCatalog, getLibrary, LIBRARY_LIMIT } from "@/server/library";
 
 export const metadata = { title: "Lugares" };
 
@@ -66,31 +66,116 @@ async function LibraryContent({
 }) {
   const filters: LibraryFilters = parseLibraryFilters(await searchParams);
   const userId = await requireUser();
-  const { items, stats, truncated } = await getLibrary(userId, filters);
   const nf = new Intl.NumberFormat("es-CL");
+
+  const viewTabs = (
+    <FilterGroup
+      label="Vista"
+      options={[
+        {
+          label: "Guardados",
+          href: libraryHref(filters, { view: undefined, guide: undefined }),
+          active: !filters.view,
+        },
+        {
+          label: "Catálogo",
+          href: libraryHref(filters, { view: "catalogo", guide: undefined }),
+          active: filters.view === "catalogo",
+        },
+      ]}
+    />
+  );
+
+  if (filters.view === "catalogo") {
+    const { items, total, truncated } = await getCatalog(userId, filters);
+    return (
+      <>
+        {viewTabs}
+        <p className="text-sm text-muted-foreground">
+          {nf.format(total)} lugares con audioguía en el catálogo
+        </p>
+        <LibrarySearch initialQuery={filters.q ?? ""} />
+        <nav aria-label="Filtros" className="flex flex-col gap-2">
+          <FilterGroup
+            label="Estado"
+            options={[
+              {
+                label: "Todos",
+                href: libraryHref(filters, { status: undefined, guide: undefined }),
+                active: !filters.status,
+              },
+              {
+                label: "Pendientes",
+                href: libraryHref(filters, { status: "pendientes", guide: undefined }),
+                active: filters.status === "pendientes",
+              },
+              {
+                label: "Visitados",
+                href: libraryHref(filters, { status: "visitados", guide: undefined }),
+                active: filters.status === "visitados",
+              },
+            ]}
+          />
+        </nav>
+        {items.length === 0 ? (
+          <div className="flex flex-col items-start gap-2 text-sm">
+            <p className="text-muted-foreground">Ningún lugar coincide con los filtros.</p>
+            <Link
+              href="/lugares?ver=catalogo"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Limpiar filtros
+            </Link>
+          </div>
+        ) : (
+          <LibraryList items={items} />
+        )}
+        {truncated ? (
+          <p className="text-xs text-muted-foreground">
+            Se muestran los primeros {nf.format(LIBRARY_LIMIT)} lugares; usa la búsqueda para
+            encontrar otros.
+          </p>
+        ) : null}
+      </>
+    );
+  }
+
+  const { items, stats, truncated } = await getLibrary(userId, filters);
 
   if (stats.total === 0) {
     return (
-      <Card>
-        <CardContent className="flex flex-col gap-3 text-sm">
-          <p className="font-medium">Todavía no tienes lugares.</p>
-          <p className="text-muted-foreground">
-            Agrega lugares desde el mapa en «Explorar todo». Después podrás pedir su guía y su audio
-            desde la ficha de cada lugar.
-          </p>
-          <Link
-            href="/mapa?modo=todo"
-            className={buttonVariants({ variant: "outline", size: "sm" }) + " self-start"}
-          >
-            Ir a Explorar todo
-          </Link>
-        </CardContent>
-      </Card>
+      <>
+        {viewTabs}
+        <Card>
+          <CardContent className="flex flex-col gap-3 text-sm">
+            <p className="font-medium">Todavía no tienes lugares guardados.</p>
+            <p className="text-muted-foreground">
+              Guarda lugares del catálogo de audioguías o agrégalos desde el mapa en «Explorar
+              todo».
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/lugares?ver=catalogo"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                Ver el catálogo
+              </Link>
+              <Link
+                href="/mapa?modo=todo"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                Ir a Explorar todo
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      </>
     );
   }
 
   return (
     <>
+      {viewTabs}
       <p className="text-sm text-muted-foreground">
         {nf.format(stats.visited)} de {nf.format(stats.total)} visitados ·{" "}
         {nf.format(stats.withGuide)} con audioguía

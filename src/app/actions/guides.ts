@@ -29,6 +29,7 @@ export type GuideSheetData = {
   lat: number;
   lng: number;
   visited: boolean;
+  saved: boolean;
   guide: {
     id: string;
     title: string;
@@ -69,6 +70,7 @@ export async function getGuideSheetAction(placeId: unknown): Promise<GuideSheetD
     lat: d.lat,
     lng: d.lng,
     visited: d.lastVisitAt !== null,
+    saved: d.saved,
     guide: g
       ? {
           id: g.id,

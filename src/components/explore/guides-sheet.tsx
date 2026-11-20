@@ -9,6 +9,7 @@ import type { GuideSheetData, GuidedPlaceMarker } from "@/app/actions/guides";
 import { usePlayer } from "@/components/audio/player-provider";
 import { AddToTripButton } from "@/components/places/add-to-trip-button";
 import { DirectionsLink } from "@/components/places/directions-link";
+import { SavePlaceButton } from "@/components/places/save-place-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { formatAudioMinutes, guideTrack } from "@/lib/guide-track";
 import { MapPlaceRequests } from "./map-place-requests";
@@ -80,6 +81,7 @@ export function GuidesSheet({ place }: { place: GuidedPlaceMarker }) {
             >
               Ver ficha
             </Link>
+            <SavePlaceButton key={`${data.id}-${data.saved}`} placeId={data.id} saved={data.saved} size="sm" />
             <AddToTripButton placeId={place.id} name={place.name} />
             <DirectionsLink lat={place.lat} lng={place.lng} />
           </div>

@@ -175,6 +175,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 - **Un round-trip por pantalla:** el grafo visible (rutas propias + curadas, ítems y lugares) se carga en un solo `db.batch` (tope 300 rutas / 1000 lugares: biblioteca + usados por rutas visibles + catálogo con guía). Duración, `canNest` y orden por cercanía se calculan en JS; solo los conteos de uso en viajes van en SQL.
 - **Guardar** reemplaza los ítems en un `db.batch` atómico (`update routes` + `delete route_items` + `insert route_items` con posiciones 0..n-1); `createRoute` genera el `id` en el servidor para insertar ruta e ítems en el mismo batch.
 - **Validación (D14):** cada lugar debe existir en el catálogo y cada subruta ser propia (las curadas no se editan ni se anidan), luego `validateRouteGraph({maxDepth: 1})` sobre un grafo simulado. El trigger `route_items_nesting` queda como respaldo y su error se traduce con `routeNestingErrorMessage`.
+- **Rutas curadas en la UI:** se muestran con el distintivo Curada y sin Editar/Borrar.
 - **Borrar** se bloquea si la ruta se usa en otras rutas o en viajes (mensaje con los nombres); las FK `restrict` son el respaldo.
 - **404:** un id ajeno, inexistente o no uuid devuelve `notFound()` en detalle y editor.
 - **`getRouteGraph(userId, ids)`** es el contrato para RB-13: rutas pedidas (propias o curadas) + sus hijas directas y los lugares que usan.
@@ -291,9 +292,10 @@ se adopta por su referencia OSM o QID de Wikidata conservando su `id`. Los MP3 v
 (`audio/<guía>/<variante>-<sha8>.mp3`) y sha256 en `guide_audios` para no resubir. Nunca borra. Detalle
 en [content-import.md](./content-import.md).
 
-### Mis audioguías (RB-6)
+### Audioguías (RB-6)
 
-- La capa «Mis audioguías» pide los lugares con guía una sola vez (tope 500) al activarse, con una Server Action (`src/app/actions/guides.ts`); mover el mapa no genera requests.
+- `/lugares` tiene dos vistas: Guardados (`user_places`) y Catálogo (`?ver=catalogo`, lugares con guía).
+- La capa «Audioguías» pide los lugares con guía una sola vez (tope 500) al activarse, con una Server Action (`src/app/actions/guides.ts`); mover el mapa no genera requests.
 - El detalle de la hoja se pide al seleccionar un marcador (un request por toque), así `load()` del reproductor corre dentro del gesto.
 - `getPlaceDetail` (`src/server/guides.ts`) usa una sola consulta relacional de Drizzle; lugar y guías son catálogo; visitas y `saved` (biblioteca) filtran por `user_id`; las solicitudes abiertas son de cualquier usuario y se devuelven como `{kind, guideId, status, mine}`.
 - `/lugares` usa `db.batch` (lista + estadísticas agregadas) en un solo request a Neon; los filtros viven en `searchParams` (`q`, `guia`, `estado`). Tope de 500 filas, sin cursor.

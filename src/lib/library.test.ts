@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   formatDistance,
+  libraryHref,
   mergeSources,
   parseLibraryFilters,
   sortByDistance,
@@ -46,11 +47,18 @@ test("sortByDistance mantiene el orden en empates", () => {
 
 test("parseLibraryFilters", () => {
   assert.deepEqual(parseLibraryFilters({ guia: "x", estado: "visitados", q: "  torre " }), {
+    view: undefined,
     q: "torre",
     guide: undefined,
     status: "visitados",
   });
   assert.equal(parseLibraryFilters({ q: "   " }).q, undefined);
+  assert.equal(parseLibraryFilters({ ver: "catalogo" }).view, "catalogo");
+  assert.equal(parseLibraryFilters({ ver: "x" }).view, undefined);
+  assert.equal(
+    libraryHref({ view: "catalogo" }, { status: "visitados" }),
+    "/lugares?ver=catalogo&estado=visitados",
+  );
 });
 
 test("mergeSources deduplica y descarta no https", () => {

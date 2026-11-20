@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { REQUEST_STATUS_LABEL, type RequestStatus } from "@/lib/content-requests";
 
-type Common = { status?: RequestStatus; onCreated?: () => void };
+type Common = { status?: RequestStatus; mine?: boolean; onCreated?: () => void };
 
 type Props = Common &
   (
@@ -30,6 +30,12 @@ const OPEN_LABEL = {
   guide: "Guía solicitada",
   stops: "Puntos solicitados",
   audio: "Audio solicitado",
+} as const;
+
+const OTHER_LABEL = {
+  guide: "Guía ya solicitada",
+  stops: "Puntos ya solicitados",
+  audio: "Audio ya solicitado",
 } as const;
 
 export function RequestContentButton(props: Props) {
@@ -53,7 +59,7 @@ export function RequestContentButton(props: Props) {
       setFormOpen(false);
       setNote("");
       if (r.duplicate) {
-        toast.info("Ya tenías una solicitud abierta");
+        toast.info("Ya está solicitado; lo verás aquí cuando esté listo");
       } else {
         toast.success("Solicitud enviada", {
           action: { label: "Ver", onClick: () => router.push("/solicitudes") },
@@ -61,6 +67,15 @@ export function RequestContentButton(props: Props) {
       }
       props.onCreated?.();
     });
+  }
+
+  if (open && props.mine === false) {
+    return (
+      <Button variant="secondary" size="sm" disabled>
+        <Check />
+        {status ? `${OTHER_LABEL[kind]} · ${REQUEST_STATUS_LABEL[status]}` : OTHER_LABEL[kind]}
+      </Button>
+    );
   }
 
   if (open) {

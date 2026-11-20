@@ -79,7 +79,7 @@ export function OsmPoiSheet({
       const r = await addOsmPlaceToLibrary(saveInput);
       if (r.ok) {
         onAdded(r.place);
-        toast.success(r.created ? "Agregado a tu biblioteca" : "Ya estaba en tu biblioteca");
+        toast.success(r.created ? "Guardado en tu biblioteca" : "Ya estaba en tu biblioteca");
       } else {
         toast.error(r.error);
       }
@@ -149,7 +149,8 @@ export function OsmPoiSheet({
       ) : (
         <>
           <Button disabled={pending} onClick={add}>
-            <Plus /> {pending ? "Agregando…" : "Agregar a la biblioteca"}
+            <Plus />{" "}
+            {pending ? "Guardando…" : match ? "Guardar en mi biblioteca" : "Agregar a la biblioteca"}
           </Button>
           <Button variant="outline" disabled={pending} onClick={saveAndRequest}>
             <FileText /> Guardar y solicitar guía
