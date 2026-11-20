@@ -101,17 +101,17 @@ async function LibraryContent({
             options={[
               {
                 label: "Todos",
-                href: libraryHref(filters, { status: undefined }),
+                href: libraryHref(filters, { status: undefined, guide: undefined }),
                 active: !filters.status,
               },
               {
                 label: "Pendientes",
-                href: libraryHref(filters, { status: "pendientes" }),
+                href: libraryHref(filters, { status: "pendientes", guide: undefined }),
                 active: filters.status === "pendientes",
               },
               {
                 label: "Visitados",
-                href: libraryHref(filters, { status: "visitados" }),
+                href: libraryHref(filters, { status: "visitados", guide: undefined }),
                 active: filters.status === "visitados",
               },
             ]}

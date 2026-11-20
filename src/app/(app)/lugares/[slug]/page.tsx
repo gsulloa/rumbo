@@ -100,7 +100,7 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
         </p>
         {summary ? <p>{summary}</p> : null}
         <div className="flex flex-wrap gap-2">
-          <SavePlaceButton placeId={place.id} saved={place.saved} />
+          <SavePlaceButton key={String(place.saved)} placeId={place.id} saved={place.saved} />
           <AddToTripButton placeId={place.id} name={place.name} />
           <DirectionsLink lat={place.lat} lng={place.lng} />
         </div>

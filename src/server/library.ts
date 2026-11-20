@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, count, eq, ilike, sql, type SQL } from "drizzle-orm";
-import { getDb } from "@/db";
 import { z } from "zod";
+import { getDb } from "@/db";
 import { hasGuideExpr, savedExpr, visitedExpr } from "@/server/place-flags";
 import { places, userPlaces } from "@/db/schema";
 import type { PlaceListItem } from "@/server/places";

@@ -81,7 +81,7 @@ export function GuidesSheet({ place }: { place: GuidedPlaceMarker }) {
             >
               Ver ficha
             </Link>
-            <SavePlaceButton key={data.id} placeId={data.id} saved={data.saved} size="sm" />
+            <SavePlaceButton key={`${data.id}-${data.saved}`} placeId={data.id} saved={data.saved} size="sm" />
             <AddToTripButton placeId={place.id} name={place.name} />
             <DirectionsLink lat={place.lat} lng={place.lng} />
           </div>
