@@ -26,9 +26,23 @@ describe("buildCodexConfig", () => {
       'inherit = "none"',
       '"/opt/homebrew/Caskroom/codex/0.163.0" = "read"',
       'HOME = "/home/x/.cache/rumbo-worker/agent"',
+      'TMPDIR = "/home/x/.cache/rumbo-worker/agent/tmp"',
+      'TMP = "/home/x/.cache/rumbo-worker/agent/tmp"',
+      'TEMP = "/home/x/.cache/rumbo-worker/agent/tmp"',
+      'TMPPREFIX = "/home/x/.cache/rumbo-worker/agent/tmp/zsh"',
+      '":tmpdir" = "deny"',
+      '"/tmp" = "deny"',
+      '"/private/tmp" = "deny"',
     ]) {
       assert.ok(cfg.includes(s), s);
     }
+  });
+  it("prepareAgentDir crea agent/tmp", () => {
+    const src = readFileSync(
+      path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "text-agent.ts"),
+      "utf8",
+    );
+    assert.ok(/\["", "places", "refs", "guides", "tmp"\]/.test(src));
   });
   it("no abre el sandbox", () => {
     assert.ok(!cfg.includes("sandbox_mode"));

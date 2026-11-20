@@ -128,7 +128,7 @@ async function prepareAgentDir(cfg: Config): Promise<void> {
   const prev = `${cfg.agentDir}.prev`;
   await rm(prev, { recursive: true, force: true });
   if (existsSync(cfg.agentDir)) await rename(cfg.agentDir, prev);
-  for (const sub of ["", "places", "refs", "guides"]) {
+  for (const sub of ["", "places", "refs", "guides", "tmp"]) {
     await mkdir(path.join(cfg.agentDir, sub), { recursive: true });
   }
   const refs = path.join(cfg.agentDir, "refs");
