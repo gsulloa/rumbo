@@ -1,5 +1,5 @@
 // Todas las queries reciben `userId` resuelto desde --email; ninguna lo toma del contenido.
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   guideAudios,
@@ -45,6 +45,7 @@ export async function loadSnapshot(db: ScriptDb, userId: string): Promise<DbSnap
       origin: places.origin,
       osmType: places.osmType,
       osmId: places.osmId,
+      wikidataId: places.wikidataId,
     })
     .from(places)
     .where(eq(places.userId, userId));
@@ -146,6 +147,7 @@ function placeColumns(v: PlaceValues) {
     origin: "curated" as const,
     osmType: v.osmType,
     osmId: v.osmId,
+    wikidataId: v.wikidataId,
   };
 }
 
@@ -165,7 +167,7 @@ export async function updatePlace(
   opts: { adopt: boolean },
 ): Promise<void> {
   const conditions = [eq(places.id, id), eq(places.userId, userId)];
-  if (opts.adopt) conditions.push(eq(places.origin, "osm"));
+  if (opts.adopt) conditions.push(inArray(places.origin, ["osm", "wikipedia"]));
   const rows = await tx
     .update(places)
     .set(placeColumns(v))

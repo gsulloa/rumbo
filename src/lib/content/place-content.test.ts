@@ -58,6 +58,11 @@ test("país en minúsculas", () => {
   assert.ok(paths(validPlace({ country: "es" })).includes("country"));
 });
 
+test("wikidata válido e inválido", () => {
+  assert.equal(parsePlaceContent(validPlace({ wikidata: "Q1192737" })).ok, true);
+  assert.ok(paths(validPlace({ wikidata: "q1192737" })).includes("wikidata"));
+});
+
 test("osm válido", () => {
   assert.equal(parsePlaceContent(validPlace({ osm: { type: "node", id: 123 } })).ok, true);
 });

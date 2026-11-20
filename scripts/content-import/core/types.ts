@@ -5,6 +5,7 @@ import type { RouteContent } from "../../../src/lib/content/route-content.ts";
 import type {
   AudioVariant,
   OsmType,
+  PlaceOrigin,
   PlacePhoto,
   PlaceSource,
 } from "../../../src/db/schema.ts";
@@ -25,9 +26,10 @@ export type DbPlace = {
   sources: PlaceSource[];
   photos: PlacePhoto[];
   estimatedVisitMinutes: number;
-  origin: "curated" | "osm";
+  origin: PlaceOrigin;
   osmType: OsmType | null;
   osmId: number | null;
+  wikidataId: string | null;
 };
 export type DbGuide = {
   id: string;
