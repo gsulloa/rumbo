@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   buildGeosearchUrl,
+  isNoiseDescription,
+  isNoiseTitleWithoutDescription,
   matchWikiToOsm,
   parseWikiGeosearch,
   selectWikiHighlights,
@@ -44,7 +47,7 @@ test("parseWikiGeosearch filtra ruido y páginas inválidas", () => {
   assert.deepEqual(parseWikiGeosearch({}), []);
 });
 
-test("selectWikiHighlights ordena por length y filtra por bbox", () => {
+test("selectWikiHighlights ordena por wikiScore y filtra por bbox", () => {
   const r = parseWikiGeosearch(fixture);
   assert.deepEqual(
     selectWikiHighlights(r, [-0.4, 39.4, -0.3, 39.5]).map((p) => p.title),
@@ -129,5 +132,126 @@ test("wikiPlaceInputSchema: acepta lo válido y rechaza lo inválido", () => {
     { ...ok, title: "   " },
   ]) {
     assert.equal(wikiPlaceInputSchema.safeParse(bad).success, false);
+  }
+});
+
+test("isNoiseDescription", () => {
+  for (const d of [
+    "banco español",
+    "parlamento de la Comunidad Valenciana, España",
+    "entidad que se encarga del gobierno de la ciudad",
+    "órgano legislativo autonómico de Castilla-La Mancha",
+    "antigua caja de ahorros y actual fundación española",
+    "estadio de fútbol en construcción de Valencia",
+    "comisión fallera",
+    "fiesta de interés turístico internacional de Toledo",
+    "hospital en España",
+    "cuadro de El Greco",
+  ]) {
+    assert.equal(isNoiseDescription(d), true, d);
+  }
+  for (const d of [
+    "templo católico y monumento de Valencia (España)",
+    "bien de interés cultural",
+    "edificio sede del Ayuntamiento de Toledo",
+    "museo de arte de Valencia, España",
+    "estadio de fútbol en Valencia, España",
+  ]) {
+    assert.equal(isNoiseDescription(d), false, d);
+  }
+});
+
+test("isNoiseTitleWithoutDescription", () => {
+  assert.equal(isNoiseTitleWithoutDescription("Radio Valencia"), true);
+  assert.equal(isNoiseTitleWithoutDescription("Archivo Municipal de Toledo"), true);
+  assert.equal(isNoiseTitleWithoutDescription("Plaza de Zocodover"), false);
+  assert.equal(isNoiseTitleWithoutDescription("Patio del Embajador Vich"), false);
+});
+
+test("parseWikiGeosearch lee description y langlinks", () => {
+  const r = parseWikiGeosearch({
+    query: {
+      pages: [
+        { ...page(1, "Banco X"), description: "  banco español " },
+        { ...page(2, "Museo Y"), description: "museo", langlinkscount: 7 },
+        { ...page(3, "Lugar Z"), langlinkscount: -1 },
+        page(4, "Radio X"),
+      ],
+    },
+  });
+  assert.deepEqual(r.map((p) => p.title), ["Museo Y", "Lugar Z"]);
+  assert.equal(r[0].description, "museo");
+  assert.equal(r[0].langlinks, 7);
+  assert.equal(r[1].langlinks, 0);
+  assert.equal(r[1].description, null);
+});
+
+test("buildGeosearchUrl pide description y langlinkscount", () => {
+  const prop = new URL(buildGeosearchUrl({ lat: 39.475, lng: -0.375 })).searchParams.get("prop");
+  assert.ok(prop?.includes("description") && prop.includes("langlinkscount"));
+});
+
+const loadFixture = (name: string): unknown =>
+  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
+
+test("Valencia (fixture real): top 30 sin ruido y con los monumentos clave", () => {
+  const vlc = loadFixture("wiki-geosearch-valencia.json");
+  const parsed = parseWikiGeosearch(vlc).map((p) => p.title);
+  const top = selectWikiHighlights(parseWikiGeosearch(vlc), [-0.5, 39.38, -0.25, 39.57]).map(
+    (p) => p.title,
+  );
+  assert.equal(top.length, 30);
+  for (const t of [
+    "Catedral de Santa María (Valencia)",
+    "Lonja de la Seda",
+    "Torres de Serranos",
+    "Torres de Quart",
+    "Mercado Central de Valencia",
+  ]) {
+    assert.ok(top.includes(t), `falta ${t}`);
+  }
+  assert.ok(top.includes("Estación del Norte (Valencia)"), "falta Estación del Norte");
+  for (const t of [
+    "CaixaBank",
+    "Cortes Valencianas",
+    "Ayuntamiento de Valencia",
+    "Consejo de la Generalidad Valenciana",
+    "Diputación Provincial de Valencia",
+    "Universidad de Valencia",
+    "Radio Valencia",
+    "Falla Na Jordana",
+    "Fundación Bancaja",
+    "Cámara de Comercio de Valencia",
+    "Nou Mestalla",
+    "Feria del Libro de Valencia",
+  ]) {
+    assert.ok(!top.includes(t), `sobra ${t}`);
+    assert.ok(!parsed.includes(t), `sobra en parseo ${t}`);
+  }
+});
+
+test("Toledo (fixture real): top 30 sin ruido", () => {
+  const tol = loadFixture("wiki-geosearch-toledo.json");
+  const top = selectWikiHighlights(parseWikiGeosearch(tol), [-4.2, 39.75, -3.9, 39.95]).map(
+    (p) => p.title,
+  );
+  for (const t of [
+    "Catedral de Toledo",
+    "Alcázar de Toledo",
+    "Sinagoga del Tránsito",
+    "Monasterio de San Juan de los Reyes",
+    "Santa María la Blanca (Toledo)",
+  ]) {
+    assert.ok(top.includes(t), `falta ${t}`);
+  }
+  for (const t of [
+    "Cortes de Castilla-La Mancha",
+    "Corpus Christi en Toledo",
+    "Hospital Nacional de Parapléjicos (Toledo)",
+    "Campus de Toledo",
+    "Archivo Municipal de Toledo",
+    "Archivo Histórico de la Nobleza",
+  ]) {
+    assert.ok(!top.includes(t), `sobra ${t}`);
   }
 });

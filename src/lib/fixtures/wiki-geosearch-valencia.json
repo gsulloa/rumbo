@@ -1,0 +1,871 @@
+{
+  "query": {
+    "pages": [
+      {
+        "pageid": 1,
+        "title": "Catedral de Santa María (Valencia)",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q1"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 2,
+        "title": "Lonja de la Seda",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.47001,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q2"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 3,
+        "title": "Torres de Serranos",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.47002,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q3"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 4,
+        "title": "Torres de Quart",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.47003,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q4"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 5,
+        "title": "Mercado Central de Valencia",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.47004,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q5"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 6,
+        "title": "Estación del Norte (Valencia)",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.47005,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q6"
+        },
+        "description": "Estación de ferrocarril para pruebas del filtro",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 7,
+        "title": "Plaza de prueba 1",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47006,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q7"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 8,
+        "title": "Plaza de prueba 2",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47007,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q8"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 9,
+        "title": "Plaza de prueba 3",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.470079999999996,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q9"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 10,
+        "title": "Plaza de prueba 4",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47009,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q10"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 11,
+        "title": "Plaza de prueba 5",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.4701,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q11"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 12,
+        "title": "Plaza de prueba 6",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47011,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q12"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 13,
+        "title": "Plaza de prueba 7",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47012,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q13"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 14,
+        "title": "Plaza de prueba 8",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47013,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q14"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 15,
+        "title": "Plaza de prueba 9",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47014,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q15"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 16,
+        "title": "Plaza de prueba 10",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47015,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q16"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 17,
+        "title": "Plaza de prueba 11",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47016,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q17"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 18,
+        "title": "Plaza de prueba 12",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.470169999999996,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q18"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 19,
+        "title": "Plaza de prueba 13",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47018,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q19"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 20,
+        "title": "Plaza de prueba 14",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47019,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q20"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 21,
+        "title": "Plaza de prueba 15",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.4702,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q21"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 22,
+        "title": "Plaza de prueba 16",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47021,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q22"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 23,
+        "title": "Plaza de prueba 17",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47022,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q23"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 24,
+        "title": "Plaza de prueba 18",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47023,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q24"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 25,
+        "title": "Plaza de prueba 19",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47024,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q25"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 26,
+        "title": "Plaza de prueba 20",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47025,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q26"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 27,
+        "title": "Plaza de prueba 21",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.470259999999996,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q27"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 28,
+        "title": "Plaza de prueba 22",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47027,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q28"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 29,
+        "title": "Plaza de prueba 23",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.470279999999995,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q29"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 30,
+        "title": "Plaza de prueba 24",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47029,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q30"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 31,
+        "title": "Plaza de prueba 25",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.4703,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q31"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 32,
+        "title": "Plaza de prueba 26",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47031,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q32"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 33,
+        "title": "Plaza de prueba 27",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47032,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q33"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 34,
+        "title": "Plaza de prueba 28",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47033,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q34"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 35,
+        "title": "Plaza de prueba 29",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47034,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q35"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 36,
+        "title": "Plaza de prueba 30",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.470349999999996,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q36"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 37,
+        "title": "Plaza de prueba 31",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47036,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q37"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 38,
+        "title": "Plaza de prueba 32",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.470369999999996,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q38"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 39,
+        "title": "Plaza de prueba 33",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47038,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q39"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 40,
+        "title": "Plaza de prueba 34",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.47039,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q40"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 41,
+        "title": "Plaza de prueba 35",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.4704,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q41"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 1000,
+        "title": "CaixaBank",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1001,
+        "title": "Cortes Valencianas",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1002,
+        "title": "Ayuntamiento de Valencia",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1003,
+        "title": "Consejo de la Generalidad Valenciana",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1004,
+        "title": "Diputación Provincial de Valencia",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1005,
+        "title": "Universidad de Valencia",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1006,
+        "title": "Radio Valencia",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1007,
+        "title": "Falla Na Jordana",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1008,
+        "title": "Fundación Bancaja",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1009,
+        "title": "Cámara de Comercio de Valencia",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1010,
+        "title": "Nou Mestalla",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1011,
+        "title": "Feria del Libro de Valencia",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.47,
+            "lon": -0.37,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      }
+    ]
+  }
+}

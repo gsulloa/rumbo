@@ -33,9 +33,11 @@ export function useWikiHighlights(params: { view: MapView | null; active: boolea
   truncated: boolean;
 } {
   const { view, active } = params;
-  const [net, setNet] = useState<{ status: "loading" | "busy" | "error" | "done"; version: number }>(
-    { status: "done", version: 0 },
-  );
+  const [net, setNet] = useState<{
+    status: "loading" | "busy" | "error" | "done";
+    version: number;
+    key: string;
+  }>({ status: "done", version: 0, key: "" });
 
   const w = view?.bbox[0];
   const s = view?.bbox[1];
@@ -62,7 +64,7 @@ export function useWikiHighlights(params: { view: MapView | null; active: boolea
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       void (async () => {
-        setNet((x) => ({ ...x, status: "loading" }));
+        setNet((x) => ({ ...x, status: "loading", key: cellsKey }));
         for (const k of missing) {
           try {
             const res = await fetch(buildGeosearchUrl(wikiCellCenter(k)), {
@@ -70,18 +72,18 @@ export function useWikiHighlights(params: { view: MapView | null; active: boolea
               headers: { "Api-User-Agent": WIKI_API_USER_AGENT },
             });
             if (res.status === 429 || res.status >= 500) {
-              setNet((x) => ({ ...x, status: "busy" }));
+              setNet((x) => ({ ...x, status: "busy", key: cellsKey }));
               return;
             }
             if (!res.ok) {
-              setNet((x) => ({ ...x, status: "error" }));
+              setNet((x) => ({ ...x, status: "error", key: cellsKey }));
               return;
             }
             cellCache.set(k, parseWikiGeosearch(await res.json()));
-            setNet((x) => ({ status: "done", version: x.version + 1 }));
+            setNet((x) => ({ status: "done", version: x.version + 1, key: cellsKey }));
           } catch {
             if (ctrl.signal.aborted) return;
-            setNet((x) => ({ ...x, status: "error" }));
+            setNet((x) => ({ ...x, status: "error", key: cellsKey }));
             return;
           }
         }
@@ -111,7 +113,8 @@ export function useWikiHighlights(params: { view: MapView | null; active: boolea
   let status: WikiHighlightsStatus;
   if (!plan) status = "idle";
   else if (!hasMissing) status = "ready";
-  else status = net.status === "done" ? "loading" : net.status;
+  else if (net.key !== cellsKey || net.status === "done") status = "loading";
+  else status = net.status;
 
   return { places, status, truncated: plan?.truncated ?? false };
 }
