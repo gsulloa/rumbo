@@ -4,7 +4,9 @@ import { ImportError, errorText, exitCodeFor } from "../content-import/core/erro
 import { HELP_TEXT, parseWorkerCli } from "./core/args.ts";
 import {
   runApplyGuide,
+  runApplyRoute,
   runAudio,
+  runCatalog,
   runQueue,
   runRun,
   runShow,
@@ -14,7 +16,7 @@ import {
 } from "./core/commands.ts";
 import { ensureWorkDirs, resolveWorkDir } from "./core/workdir.ts";
 
-const JSON_COMMANDS = new Set(["queue", "show", "stats"]);
+const JSON_COMMANDS = new Set(["queue", "show", "stats", "catalog"]);
 
 async function main(argv: string[]): Promise<number> {
   if (!existsSync("scripts/content-worker/cli.ts")) {
@@ -66,6 +68,10 @@ async function main(argv: string[]): Promise<number> {
       return runTransition(ctx, cmd);
     case "apply-guide":
       return runApplyGuide(ctx, cmd);
+    case "catalog":
+      return runCatalog(ctx, cmd);
+    case "apply-route":
+      return runApplyRoute(ctx, cmd);
     case "audio":
       return runAudio(ctx, cmd);
     case "run":

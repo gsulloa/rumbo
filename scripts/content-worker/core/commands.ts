@@ -11,7 +11,12 @@ import { planGuideApply, readGuideFiles } from "./apply.ts";
 import { generateAndStore, type AudioPlanEntry, type Uploader } from "./audio-run.ts";
 import { audioJobsFor } from "./audio-needs.ts";
 import { assertOutsideRepo } from "./workdir.ts";
-import { renderApplyPlan, renderAudioOutcomes, renderAudioPlan } from "./render.ts";
+import {
+  renderApplyPlan,
+  renderAudioOutcomes,
+  renderAudioPlan,
+  renderRoutePlan,
+} from "./render.ts";
 import {
   claimRequest,
   completeRequest,
@@ -21,9 +26,12 @@ import {
   listGuideAudioRows,
   listGuidesNeedingAudio,
   listOpenRequests,
+  listCatalogInBbox,
   listPlacesWithoutGuide,
   loadStats,
 } from "./repo.ts";
+import { planRouteApply, readRouteDir } from "./route-apply.ts";
+import { commitRouteApply } from "./route-apply-commit.ts";
 
 export type WorkerContext = {
   url: string;
@@ -119,7 +127,9 @@ export async function runTransition(
     const label =
       cmd.name === "claim" ? "in_progress" : cmd.name === "done" ? "done" : "failed";
     if (!cmd.commit) {
-      ctx.log(`Se marcaría ${cmd.id} (${req.kind}, ${req.place.slug}, ${req.status}) como ${label}.`);
+      ctx.log(
+        `Se marcaría ${cmd.id} (${req.kind}, ${req.place?.slug ?? "sin lugar"}, ${req.status}) como ${label}.`,
+      );
       return 0;
     }
     const reason = cmd.name === "fail" ? cmd.reason : "";
@@ -158,9 +168,12 @@ export async function runApplyGuide(
           return `La solicitud está en estado ${req.status}`;
         }
         if (req.kind === "audio") return "La solicitud es de audio; usa `audio --request`";
-        if (req.kind === "route") return "La solicitud es de ruta; la resuelve el agente de rutas (#85)";
-        if (inputs.some((i) => i.guide.placeSlug !== req.place.slug)) {
-          return `Todas las guías deben ser del lugar '${req.place.slug}' de la solicitud`;
+        if (req.kind === "route" || !req.place) {
+          return "La solicitud es de ruta; usa `apply-route`";
+        }
+        const reqPlaceSlug = req.place.slug;
+        if (inputs.some((i) => i.guide.placeSlug !== reqPlaceSlug)) {
+          return `Todas las guías deben ser del lugar '${reqPlaceSlug}' de la solicitud`;
         }
         if (req.kind === "stops" && inputs.some((i) => i.guide.stop === undefined)) {
           return "Una solicitud stops solo acepta puntos internos (con `stop`)";
@@ -201,6 +214,65 @@ export async function runApplyGuide(
     const placeSlugs = [...new Set(inputs.map((i) => i.guide.placeSlug))];
     for (const slug of placeSlugs) {
       ctx.log(`Siguiente paso: pnpm content-worker audio ${slug} --commit`);
+    }
+    return 0;
+  });
+}
+
+export async function runCatalog(ctx: WorkerContext, cmd: Command<"catalog">): Promise<number> {
+  return withDb(ctx, async (db) => {
+    printJson(await listCatalogInBbox(db, cmd.bbox, { limit: cmd.limit }));
+    return 0;
+  });
+}
+
+export async function runApplyRoute(
+  ctx: WorkerContext,
+  cmd: Command<"apply-route">,
+): Promise<number> {
+  const read = await readRouteDir(cmd.dir, ctx.repoRoot);
+  if (!read.ok) {
+    console.error(formatContentErrors(read.errors));
+    return 1;
+  }
+  return withDb(ctx, async (db) => {
+    const req = await getRequest(db, cmd.request);
+    if (!req) {
+      console.error(`Error: No existe la solicitud ${cmd.request}`);
+      return 2;
+    }
+    if (req.kind !== "route") {
+      console.error("Error: La solicitud no es de ruta");
+      return 1;
+    }
+    if (req.status !== "pending" && req.status !== "in_progress") {
+      console.error(`Error: La solicitud está en estado ${req.status}`);
+      return 1;
+    }
+    if (req.brief === null) {
+      console.error("Error: La solicitud no tiene parámetros válidos");
+      return 1;
+    }
+    const brief = req.brief;
+    const snapshot = await loadSnapshot(db);
+    const plan = planRouteApply(read.input, snapshot, brief);
+    ctx.log(renderRoutePlan(plan));
+    if (!plan.ok) return 1;
+    if (!cmd.commit) return 0;
+
+    let result;
+    try {
+      result = await commitRouteApply(db, plan, cmd.request, brief.mode);
+    } catch (err) {
+      console.error(`Error al escribir: ${routeNestingErrorMessage(err) ?? errorText(err)}`);
+      return 4;
+    }
+    ctx.log(
+      `Aplicado: ruta ${plan.route.slug} (${result.routeId}) · ${result.places} lugares nuevos · ${result.guides} guías.`,
+    );
+    if (!cmd.keep) await rm(read.input.dir, { recursive: true, force: true });
+    for (const np of plan.newPlaces) {
+      ctx.log(`Siguiente paso: pnpm content-worker audio ${np.slug} --commit`);
     }
     return 0;
   });
@@ -349,7 +421,7 @@ export async function runRun(ctx: WorkerContext, cmd: Command<"run">): Promise<n
     const reqs = await listOpenRequests(db, { limit: cmd.limit, kinds: ["audio"] });
     const textRequests = await listOpenRequests(db, {
       limit: 200,
-      kinds: ["guide", "stops"],
+      kinds: ["guide", "stops", "route"],
     });
     const guideIds = reqs.map((r) => r.guideId).filter((g): g is string => g !== null);
     const rows = await listGuideAudioRows(db, { guideIds });
@@ -394,7 +466,7 @@ export async function runRun(ctx: WorkerContext, cmd: Command<"run">): Promise<n
   }
   if (prepared.pendingText > 0) {
     ctx.log(
-      `${prepared.pendingText} solicitud(es) de guía/puntos requieren al agente de contenido.`,
+      `${prepared.pendingText} solicitud(es) de guía/puntos/ruta requieren al agente de contenido.`,
     );
   }
   return code;

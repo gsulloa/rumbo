@@ -1,6 +1,6 @@
 // El worker opera sobre el catálogo común y la cola global de solicitudes con la credencial de admin;
 // el usuario de una solicitud solo indica quién la pidió (no se usa para filtrar ni autorizar).
-import { and, asc, eq, inArray, isNull, notExists, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, between, eq, inArray, isNull, notExists, or, sql, type SQL } from "drizzle-orm";
 import {
   type AudioVariant,
   contentRequests,
@@ -10,9 +10,13 @@ import {
   routes,
 } from "../../../src/db/schema.ts";
 import type { GuideContent } from "../../../src/lib/content/guide-content.ts";
+import { parseRouteBrief } from "../../../src/lib/route-requests.ts";
 import type { ScriptDb } from "../../content-import/core/db.ts";
 import type { Tx } from "../../content-import/core/repo.ts";
 import type {
+  CatalogPlace,
+  CatalogRoute,
+  CatalogView,
   GuideAudioRow,
   QueuePlace,
   QueueRequest,
@@ -75,6 +79,7 @@ const requestSelect = {
   createdAt: contentRequests.createdAt,
   claimedAt: contentRequests.claimedAt,
   guideId: contentRequests.guideId,
+  routeBrief: contentRequests.routeBrief,
   place: placeColumns,
   guideSlug: guides.slug,
   guideTitle: guides.title,
@@ -90,7 +95,8 @@ type RequestRow = {
   createdAt: Date;
   claimedAt: Date | null;
   guideId: string | null;
-  place: PlaceRow;
+  routeBrief: unknown;
+  place: PlaceRow | null;
   guideSlug: string | null;
   guideTitle: string | null;
   guideStopPosition: number | null;
@@ -105,7 +111,8 @@ function toQueueRequest(r: RequestRow): QueueRequest & { guideId: string | null 
     note: r.note,
     createdAt: r.createdAt.toISOString(),
     claimedAt: r.claimedAt ? r.claimedAt.toISOString() : null,
-    place: toQueuePlace(r.place),
+    place: r.place?.slug ? toQueuePlace(r.place) : null,
+    brief: r.kind === "route" ? parseRouteBrief(r.routeBrief) : null,
     guide:
       r.guideSlug !== null
         ? {
@@ -130,19 +137,13 @@ export async function listOpenRequests(
       and(eq(contentRequests.status, "in_progress"), sql`${contentRequests.claimedAt} < ${staleBefore()}`),
     ),
   ];
-  // route (#84) queda fuera hasta que el runner la soporte (#85).
-  conditions.push(
-    inArray(
-      contentRequests.kind,
-      opts.kinds && opts.kinds.length > 0
-        ? opts.kinds.filter((k) => k !== "route")
-        : ["guide", "stops", "audio"],
-    ),
-  );
+  if (opts.kinds && opts.kinds.length > 0) {
+    conditions.push(inArray(contentRequests.kind, opts.kinds));
+  }
   const rows = await db
     .select(requestSelect)
     .from(contentRequests)
-    .innerJoin(places, eq(places.id, contentRequests.placeId))
+    .leftJoin(places, eq(places.id, contentRequests.placeId))
     .leftJoin(guides, eq(guides.id, contentRequests.guideId))
     .where(and(...conditions))
     .orderBy(asc(contentRequests.createdAt), asc(contentRequests.id))
@@ -386,7 +387,7 @@ export async function getPlaceForShow(
         with: { audios: true },
       },
       contentRequests: {
-        // route (#84) no es del lugar (solo punto de partida) y la procesa el runner de #85.
+        // route no es del lugar (solo punto de partida); se resuelve con `apply-route` (#85).
         where: and(
           inArray(contentRequests.status, ["pending", "in_progress"]),
           inArray(contentRequests.kind, ["guide", "stops", "audio"]),
@@ -515,11 +516,102 @@ export async function getRequest(
   const rows = await db
     .select(requestSelect)
     .from(contentRequests)
-    .innerJoin(places, eq(places.id, contentRequests.placeId))
+    .leftJoin(places, eq(places.id, contentRequests.placeId))
     .leftJoin(guides, eq(guides.id, contentRequests.guideId))
     .where(eq(contentRequests.id, id))
     .limit(1);
   return rows[0] ? toQueueRequest(rows[0] as RequestRow) : null;
+}
+
+/** Lugares (con estado de guía/audio) y rutas curadas de una zona. Solo lectura, acotado por bbox. */
+export async function listCatalogInBbox(
+  db: ScriptDb,
+  bbox: [number, number, number, number],
+  opts: { limit: number },
+): Promise<CatalogView> {
+  const [w, s, e, n] = bbox;
+  const clat = (s + n) / 2;
+  const clng = (w + e) / 2;
+  const k = Math.cos((clat * Math.PI) / 180);
+  const rows = await db
+    .select({
+      ...placeColumns,
+      summary: places.summary,
+      estimatedVisitMinutes: places.estimatedVisitMinutes,
+      hasGuide: sql<boolean>`exists (select 1 from ${guides} g where g.place_id = ${places.id} and g.stop_position is null)`,
+      hasAudio: sql<boolean>`exists (select 1 from ${guides} g join ${guideAudios} ga on ga.guide_id = g.id where g.place_id = ${places.id} and g.stop_position is null and ga.variant = 'long' and ga.content_version >= g.content_version)`,
+      stops: sql<number>`(select count(*)::int from ${guides} g where g.place_id = ${places.id} and g.stop_position is not null)`,
+    })
+    .from(places)
+    .where(and(between(places.lat, s, n), between(places.lng, w, e)))
+    .orderBy(
+      sql`power(${places.lat} - ${clat}, 2) + power((${places.lng} - ${clng}) * ${k}, 2)`,
+      asc(places.slug),
+    )
+    .limit(opts.limit + 1);
+
+  const routeRows = await db.execute<{
+    slug: string;
+    name: string;
+    description: string | null;
+    places: string[];
+  }>(sql`
+    select r.slug, r.name, r.description, array_agg(p.slug order by ri.position) as places
+    from routes r
+    join route_items ri on ri.route_id = r.id
+    join places p on p.id = ri.place_id
+    where r.user_id is null and r.id in (
+      select ri2.route_id from route_items ri2 join places p2 on p2.id = ri2.place_id
+      where p2.lat between ${s} and ${n} and p2.lng between ${w} and ${e})
+    group by r.id
+    order by r.name
+    limit 50
+  `);
+
+  const catalogPlaces: CatalogPlace[] = rows.slice(0, opts.limit).map((r) => ({
+    slug: r.slug,
+    name: r.name,
+    summary: r.summary,
+    city: r.city,
+    country: r.country,
+    lat: r.lat,
+    lng: r.lng,
+    categories: r.categories,
+    origin: r.origin,
+    estimatedVisitMinutes: r.estimatedVisitMinutes,
+    wikidataId: r.wikidataId,
+    osm: r.osmType !== null && r.osmId !== null ? { type: r.osmType, id: r.osmId } : null,
+    hasGuide: r.hasGuide,
+    hasAudio: r.hasAudio,
+    stops: r.stops,
+  }));
+  const catalogRoutes: CatalogRoute[] = Array.from(routeRows, (r) => ({
+    slug: r.slug,
+    name: r.name,
+    description: r.description,
+    places: r.places,
+  }));
+  return { bbox, places: catalogPlaces, routes: catalogRoutes, truncated: rows.length > opts.limit };
+}
+
+/** Cierra una solicitud `route` abierta enlazándola a la ruta curada creada. */
+export async function completeRouteRequest(
+  tx: Tx,
+  id: string,
+  routeId: string,
+): Promise<boolean> {
+  const rows = await tx
+    .update(contentRequests)
+    .set({ status: "done", completedAt: sql`now()`, error: null, routeId })
+    .where(
+      and(
+        eq(contentRequests.id, id),
+        eq(contentRequests.kind, "route"),
+        inArray(contentRequests.status, ["pending", "in_progress"]),
+      ),
+    )
+    .returning({ id: contentRequests.id });
+  return rows.length > 0;
 }
 
 export async function claimRequest(tx: Tx, id: string): Promise<boolean> {
