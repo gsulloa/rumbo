@@ -38,7 +38,7 @@ export async function markVisitedAction(input: unknown): Promise<VisitResult> {
   const userId = await requireUser();
   const { tripId, placeId, notes } = parsed.data;
   const result = await markVisited(userId, placeId, { tripId, notes });
-  if (result.ok) revalidateTrip(tripId, true);
+  if (result.ok && !result.duplicate) revalidateTrip(tripId, true);
   return result;
 }
 

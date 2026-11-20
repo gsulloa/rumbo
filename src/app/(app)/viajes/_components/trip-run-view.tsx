@@ -32,15 +32,21 @@ export function TripRunView({ data }: { data: TripRunData }) {
   const { trip } = data;
   const [visits, setVisits] = useState(data.visits);
   const [savedCurrent, setSavedCurrent] = useState(data.currentPlaceId);
+  const [pending, startTransition] = useTransition();
+  const [marking, setMarking] = useState(false);
+  // Mientras hay escrituras en vuelo, un `data` nuevo (router.refresh o revalidación) puede ser
+  // anterior a la escritura: se marca como consumido sin aplicarlo. Cada escritura deja el estado
+  // correcto (applyState o selección optimista confirmada).
+  const writing = pending || marking;
   const [syncedData, setSyncedData] = useState(data);
   if (syncedData !== data) {
     setSyncedData(data);
-    setVisits(data.visits);
-    setSavedCurrent(data.currentPlaceId);
+    if (!writing) {
+      setVisits(data.visits);
+      setSavedCurrent(data.currentPlaceId);
+    }
   }
-  const [pending, startTransition] = useTransition();
   const busyRef = useRef(false);
-  const [marking, setMarking] = useState(false);
   const router = useRouter();
   const refreshIfStale = useEffectEvent(() => {
     if (Date.now() - data.fetchedAt > STALE_MS) router.refresh();
@@ -182,6 +188,10 @@ export function TripRunView({ data }: { data: TripRunData }) {
         placeId: id,
         notes: notes.trim() || undefined,
       });
+      if (r.ok && r.duplicate) {
+        if (r.trip) applyState(r.trip);
+        return true;
+      }
       if (r.ok && r.trip) {
         applyState(r.trip);
         toast.success(`«${name}» visitado`, { action: { label: "Deshacer", onClick: undo } });
