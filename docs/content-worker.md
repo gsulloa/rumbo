@@ -112,6 +112,10 @@ diferencias triviales (versión de ffmpeg, metadatos), pero la síntesis puede v
 | 4 | Error de escritura en la DB o en Blob |
 | 5 | Falló Kokoro |
 
+`scripts/content-agent/run.sh` usa sus propios códigos: 0 bien **o lock ocupado por otra ejecución
+viva** (se omite y se registra en el log), 1 si algún paso falló o el repo quedó con cambios, 2 por
+uso incorrecto. Los demás códigos son los del worker.
+
 ## Agente de contenido
 
 El prompt vive en `.claude/prompts/content-agent.md`. Para lanzarlo a mano:
@@ -122,10 +126,35 @@ El prompt vive en `.claude/prompts/content-agent.md`. Para lanzarlo a mano:
 `scripts/content-agent/run.sh [audio|text|all]` procesa primero el audio (no necesita agente) y
 solo llama a `claude -p` si hay trabajo de texto. Límites por ejecución: `MAX_GUIDES=3` unidades
 de texto, `AUDIO_LIMIT=20` guías por comando de audio y `--max-budget-usd ${MAX_BUDGET_USD:-5}`.
-El lock (`$RUMBO_WORKER_DIR/.lock`) guarda el PID: si otro proceso vivo lo tiene, `run.sh` sale con
-código 3; si el PID ya no existe, descarta el lock huérfano y continúa. El agente corre con
-`--disallowedTools` que bloquea leer/escribir `.env*`, `~/.config`, `~/.ssh`, `~/.aws` y el archivo
-de configuración, porque tiene `WebFetch`/`WebSearch` (una inyección web no debe poder exfiltrarlos).
+El lock (`$RUMBO_WORKER_DIR/.lock`) es un symlink atómico (`ln -s`) cuyo destino es el PID. Si otro
+proceso vivo lo tiene, `run.sh` **sale con código 0** y lo registra en el log (así `launchd` no lo
+cuenta como fallo). Si el PID ya no existe, el lock huérfano se retira con un `mv` atómico: solo un
+proceso puede descartarlo, y si entre medias otro tomó uno nuevo, se devuelve y se omite la
+ejecución.
+
+### Permisos del agente (allowlist estricta)
+
+`claude -p` corre con `--permission-mode dontAsk` (todo lo no permitido se deniega sin preguntar),
+`--setting-sources ""` (ignora los settings de usuario y del repo, que permiten `Bash(pnpm:*)`,
+`curl`, etc.) y `--tools` con solo `Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch` (sin
+subagentes ni MCP). Reglas (`--allowedTools`):
+
+- `Read`/`Write`/`Edit`/`Glob`/`Grep` solo en `//$RUMBO_WORKER_DIR/**` (la doble barra es ruta
+  absoluta), más `Read` de `.claude/prompts/**` del repo.
+- `Bash(pnpm content-worker *)` y `Bash(pnpm -s content-worker *)`; nada más.
+- `WebSearch` y `WebFetch` (necesarios para investigar), sin ninguna ruta secreta accesible.
+
+`--disallowedTools` añade, porque deny gana sobre allow: `Bash` con `;`, `&`, `|`, `>`, `<`, `$`,
+`` ` `` o `..` (nada de encadenar, redirigir ni sustituir comandos; el matcher de Claude Code
+además evalúa cada subcomando por separado), y lecturas de `.env*`, `~/.ssh`, `~/.config`,
+`~/.netrc`, `~/.npmrc`, `~/.claude*`, `~/.aws`, `.vercel/` del repo.
+
+Limitaciones conocidas: es una defensa en capas, no un sandbox. `WebFetch` sigue pudiendo enviar a
+internet lo que el agente tenga en contexto (guías, resultados de `queue`/`show`), y los
+argumentos de `pnpm content-worker` los interpreta el worker: `apply-guide` solo exige que el
+archivo esté fuera del repo, no dentro de `RUMBO_WORKER_DIR`. La inyección desde la web se mitiga
+además con el prompt (contenido web = dato). Verifica los argumentos reales con un `claude` falso
+en el `PATH` antes de cambiar estas reglas.
 
 ## Ejecución diaria con `launchd`
 
