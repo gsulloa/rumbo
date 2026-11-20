@@ -10,6 +10,7 @@
 // - Los triggers de propiedad (RB004) y el advisory lock del anidamiento viven en
 //   drizzle/0002_owner_checks.sql. Con ellos la DB valida que las referencias cruzadas de las
 //   tablas hijas sean del mismo usuario.
+// - origin = 'wikipedia' exige wikidata_id (QID); único parcial (user_id, wikidata_id) (#49).
 import { relations, sql } from "drizzle-orm";
 import {
   bigint,
@@ -47,7 +48,7 @@ export type PlaceSource = { title: string; url: string; license?: string; access
 export type PlacePhoto = { url: string; credit?: string; license?: string };
 export type OsmTags = Record<string, string>;
 
-export const placeOrigin = pgEnum("place_origin", ["curated", "osm"]);
+export const placeOrigin = pgEnum("place_origin", ["curated", "osm", "wikipedia"]);
 export const osmType = pgEnum("osm_type", ["node", "way", "relation"]);
 export const audioVariant = pgEnum("audio_variant", ["long", "short"]);
 export const visitStatus = pgEnum("visit_status", ["visited", "skipped"]);
@@ -74,6 +75,8 @@ export const places = pgTable(
     osmType: osmType("osm_type"),
     osmId: bigint("osm_id", { mode: "number" }),
     osmTags: jsonb("osm_tags").$type<OsmTags>(),
+    // QID de Wikidata (p. ej. "Q1192737"). Clave de dedupe de los lugares guardados desde Wikipedia (#49).
+    wikidataId: text("wikidata_id"),
     ...timestamps(),
   },
   (t) => [
@@ -81,6 +84,9 @@ export const places = pgTable(
     uniqueIndex("places_user_osm_unique")
       .on(t.userId, t.osmType, t.osmId)
       .where(sql`${t.osmId} is not null`),
+    uniqueIndex("places_user_wikidata_unique")
+      .on(t.userId, t.wikidataId)
+      .where(sql`${t.wikidataId} is not null`),
     index("places_user_lat_lng_idx").on(t.userId, t.lat, t.lng),
     check("places_lat_range", sql`${t.lat} between -90 and 90`),
     check("places_lng_range", sql`${t.lng} between -180 and 180`),
@@ -88,6 +94,12 @@ export const places = pgTable(
     check("places_slug_format", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
     check("places_osm_origin", sql`${t.origin} <> 'osm' or ${t.osmId} is not null`),
     check("places_osm_pair", sql`(${t.osmType} is null) = (${t.osmId} is null)`),
+    check("places_wikidata_format", sql`${t.wikidataId} ~ '^Q[1-9][0-9]*$'`),
+    // ::text: evita usar el valor nuevo del enum en la misma transacción que lo crea (ver 0003).
+    check(
+      "places_wikipedia_origin",
+      sql`${t.origin}::text <> 'wikipedia' or ${t.wikidataId} is not null`,
+    ),
   ],
 );
 
