@@ -131,6 +131,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const lastSavedRef = useRef(0);
   const queueRef = useRef<QueueHandlers>({});
   const pendingResumeRef = useRef(false);
+  const failedRef = useRef(false);
 
   const writePosition = useCallback((id: string, t: number) => {
     try {
@@ -159,6 +160,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: "pause" });
         return;
       }
+      failedRef.current = true;
       dispatch({ type: "error", message: "No se pudo reproducir el audio." });
     });
   }, []);
@@ -202,10 +204,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     (track: Track, { autoplay = false }: { autoplay?: boolean } = {}) => {
       const audio = audioRef.current;
       if (!audio) return;
-      if (trackRef.current?.id === track.id) {
+      // Misma pista en error: reasignar src reinicia la carga (reintento).
+      const failed = failedRef.current || audio.error !== null;
+      if (trackRef.current?.id === track.id && !failed) {
         if (autoplay) play();
         return;
       }
+      failedRef.current = false;
       saveCurrentPosition();
       trackRef.current = track;
       lastSavedRef.current = 0;
@@ -251,6 +256,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     saveCurrentPosition();
     audio.pause();
     trackRef.current = null;
+    failedRef.current = false;
     audio.removeAttribute("src");
     audio.load();
     dispatch({ type: "reset" });
@@ -322,6 +328,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
     const onError = () => {
       if (!trackRef.current) return;
+      failedRef.current = true;
       dispatch({ type: "error", message: mediaErrorMessage(audio.error?.code) });
     };
     const onPageHide = () => saveCurrentPosition();

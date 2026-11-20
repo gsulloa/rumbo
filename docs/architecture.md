@@ -61,6 +61,7 @@ Se mantiene `cacheComponents: true` (con `partialPrefetching`): el shell (layout
 - **Prohibido** `"use cache"` / `"use cache: remote"` en funciones que devuelvan datos de usuario o lean la sesión. React `cache()` (memo por request) sí está permitido.
 - **Prohibido** `export const dynamic`, `revalidate`, `fetchCache` y `runtime` en segmentos (incompatibles con `cacheComponents`).
 - Nada de `new Date()`/`Date.now()`/`Math.random()` en código prerenderizado; si hace falta, dentro de `<Suspense>` tras `await connection()`.
+- `notFound()` dentro de `<Suspense>` responde **HTTP 200** con la UI de not-found y `<meta name="robots" content="noindex">` (el streaming ya empezó). Se acepta: la verificación necesita `requireUser()`, que debe ir dentro de `<Suspense>`, y la app es privada, sin SEO (#40).
 
 ## Cabeceras de seguridad
 
@@ -303,6 +304,7 @@ en [content-import.md](./content-import.md).
   Tiles, Overpass, Server Actions y `/api/*` no se interceptan. **`rumbo-audio-v1` nunca se renombra** (borraría las descargas); las demás se versionan y `activate` borra las `rumbo-*` viejas.
 - **Descarga por viaje:** `getTripAudioManifest(userId, trip)` aplana las rutas del viaje y elige por lugar la guía `es` (o la primera por idioma) con `long` y `short`. El cliente descarga en serie con `fetch` directo a Vercel Blob (CORS `*` verificado); el audio nunca pasa por funciones de Vercel.
 - **Registro** en `localStorage` (`rumbo:offline-trips:v1`, `tripId -> URLs`). «Quitar descarga» borra las URLs del viaje menos las usadas por otros viajes descargados. El estado del botón se calcula contra la Cache API.
+- **Mensajes al SW:** acepta `rumbo:forget-audio` («Quitar descarga»: invalida el memo de audio) y `rumbo:purge` (cerrar sesión: borra páginas y audios y bloquea escrituras en esas cachés durante 10 s).
 - **Paridad:** `sw.js` es copia de `parseRange` de `src/lib/range.ts`; `src/lib/sw-script.test.ts` carga el SW en `node:vm` y verifica la paridad, el `206` y la limpieza de cachés.
 - **Registro del SW** solo en producción o con `NEXT_PUBLIC_ENABLE_SW=1` (en `next dev` interfiere con HMR). Probar con `pnpm build && pnpm start`.
 - **iOS:** instalar la PWA en la pantalla de inicio (Safari puede borrar el almacenamiento de sitios no instalados); `persist()` se pide al descargar.
