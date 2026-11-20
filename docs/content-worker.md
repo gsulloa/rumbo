@@ -136,25 +136,35 @@ ejecución.
 
 `claude -p` corre con `--permission-mode dontAsk` (todo lo no permitido se deniega sin preguntar),
 `--setting-sources ""` (ignora los settings de usuario y del repo, que permiten `Bash(pnpm:*)`,
-`curl`, etc.) y `--tools` con solo `Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch` (sin
-subagentes ni MCP). Reglas (`--allowedTools`):
+`curl`, etc.) y `--tools` con solo `Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch` (sin subagentes ni MCP; las reglas
+`Edit(...)` cubren también `Write`). Reglas (`--allowedTools`):
 
-- `Read`/`Write`/`Edit`/`Glob`/`Grep` solo en `//$RUMBO_WORKER_DIR/**` (la doble barra es ruta
-  absoluta), más `Read` de `.claude/prompts/**` del repo.
+- `Read`/`Edit`/`Glob`/`Grep` solo en `//$RUMBO_WORKER_DIR/**` (la doble barra es ruta absoluta),
+  más `Read` de `.claude/prompts/**` del repo.
 - `Bash(pnpm content-worker *)` y `Bash(pnpm -s content-worker *)`; nada más.
 - `WebSearch` y `WebFetch` (necesarios para investigar), sin ninguna ruta secreta accesible.
 
-`--disallowedTools` añade, porque deny gana sobre allow: `Bash` con `;`, `&`, `|`, `>`, `<`, `$`,
-`` ` `` o `..` (nada de encadenar, redirigir ni sustituir comandos; el matcher de Claude Code
-además evalúa cada subcomando por separado), y lecturas de `.env*`, `~/.ssh`, `~/.config`,
-`~/.netrc`, `~/.npmrc`, `~/.claude*`, `~/.aws`, `.vercel/` del repo.
+`--disallowedTools` añade lecturas de `.env*`, `~/.ssh`, `~/.config`, `~/.netrc`, `~/.npmrc`,
+`~/.claude*`, `~/.aws` y `.vercel/` del repo, y escritura de `.env*`.
+
+**Control real sobre Bash: el hook `scripts/content-agent/bash-guard.mjs`.** Los patrones
+`Bash(...)` no bastan: Claude Code divide los comandos compuestos (`;`, `&&`, `|`, saltos de línea)
+y evalúa cada subcomando, y auto-permite comandos de solo lectura (`ls`, `cat`) en el cwd. Por eso
+`run.sh` genera un settings temporal con un hook `PreToolUse` (matcher `Bash`), pasado con
+`--settings` (que se aplica aunque `--setting-sources ""` ignore los demás settings). El hook lee
+`tool_input.command` y lo rechaza (exit 2) salvo que cumpla exactamente
+`^pnpm( -s)? content-worker( ARG)*$`, donde `ARG` es una palabra de `[A-Za-z0-9_./:@=,+-]` o un
+texto entre comillas dobles (p. ej. `--reason "motivo"`) sin `$`, `` ` ``, `\`, `!`, `"` ni saltos
+de línea, y sin segmentos `..`. Lo demás (`ls`, `cat`, `;`, `&&`, `|`, `$(...)`) queda denegado.
 
 Limitaciones conocidas: es una defensa en capas, no un sandbox. `WebFetch` sigue pudiendo enviar a
 internet lo que el agente tenga en contexto (guías, resultados de `queue`/`show`), y los
 argumentos de `pnpm content-worker` los interpreta el worker: `apply-guide` solo exige que el
 archivo esté fuera del repo, no dentro de `RUMBO_WORKER_DIR`. La inyección desde la web se mitiga
-además con el prompt (contenido web = dato). Verifica los argumentos reales con un `claude` falso
-en el `PATH` antes de cambiar estas reglas.
+además con el prompt (contenido web = dato). Con el hook, el agente tampoco puede usar `ls`/`cat`
+(ni siquiera de solo lectura): para inspeccionar archivos usa `Read`/`Glob`/`Grep` dentro del
+directorio de trabajo. Al cambiar estas reglas, pruébalas con el `claude` real (flag
+`--max-budget-usd` bajo) y un `pnpm` falso en el `PATH`.
 
 ## Ejecución diaria con `launchd`
 

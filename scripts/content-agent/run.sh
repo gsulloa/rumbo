@@ -30,6 +30,10 @@ acquire_lock() {
       # Entre la lectura y el rename otro proceso tomó un lock nuevo: se devuelve.
       ln -s "$moved" "$LOCK" 2>/dev/null || true
       rm -f "$LOCK.stale.$$"
+      if [ "$(readlink "$LOCK" 2>/dev/null || true)" != "$moved" ]; then
+        echo "error: no se pudo restaurar el lock de otra ejecución ($LOCK)" >&2
+        return 2
+      fi
       echo "Otra ejecución tomó el lock (pid $moved); se omite esta." >&2
       return 1
     fi
@@ -39,7 +43,7 @@ acquire_lock() {
   ln -s "$$" "$LOCK" 2>/dev/null || { echo "Otra ejecución tomó el lock; se omite esta." >&2; return 1; }
 }
 # Contención = no es un fallo: sale 0 para que launchd no lo registre como error (ver docs).
-acquire_lock || exit 0
+acquire_lock || { rc=$?; [ "$rc" -eq 1 ] && exit 0; exit 1; }
 # shellcheck disable=SC2329  # se invoca vía trap
 release_lock() { [ "$(readlink "$LOCK" 2>/dev/null || true)" = "$$" ] && rm -f "$LOCK"; return 0; }
 trap release_lock EXIT
@@ -54,25 +58,30 @@ fi
 if [ "$MODE" != "audio" ]; then
   pending="$(pnpm -s content-worker queue --backfill --count text)" || { status=$?; pending=0; }
   if [ "${pending:-0}" -gt 0 ]; then
-    # Allowlist estricta (ver docs/content-worker.md). Con --permission-mode dontAsk todo lo que no
-    # esté permitido se deniega sin preguntar. --setting-sources "" ignora los settings de usuario y
-    # del proyecto (el del repo permite Bash(pnpm:*) y curl). --tools limita las herramientas
-    # integradas; no hay Task, MCP ni NotebookEdit.
+    # Allowlist estricta (ver docs/content-worker.md). --permission-mode dontAsk deniega lo no
+    # permitido; --setting-sources "" ignora los settings de usuario y del repo (que permiten
+    # Bash(pnpm:*) y curl); --tools limita las herramientas. Los permisos por patrón de Bash NO
+    # impiden encadenar comandos (Claude Code evalúa cada subcomando y auto-permite ls/cat en el
+    # cwd), así que bash-guard.mjs, un hook PreToolUse pasado por --settings, rechaza todo Bash
+    # que no sea exactamente `pnpm [-s] content-worker <args seguros>`.
     W="$RUMBO_WORKER_DIR"
-    ALLOWED="Bash(pnpm content-worker *),Bash(pnpm -s content-worker *),Read(/$W/**),Write(/$W/**),Edit(/$W/**),Glob(/$W/**),Grep(/$W/**),Read(/$REPO/.claude/prompts/**),WebSearch,WebFetch"
-    # Defensa en profundidad (deny gana sobre allow): sin encadenar, redirigir ni sustituir comandos.
-    DENIED="Bash(*;*),Bash(*&*),Bash(*|*),Bash(*>*),Bash(*<*),Bash(*\$*),Bash(*\`*),Bash(*..*),Read(**/.env*),Write(**/.env*),Edit(**/.env*),Read(~/.ssh/**),Read(~/.config/**),Read(~/.netrc),Read(~/.npmrc),Read(~/.claude*/**),Read(~/.aws/**),Read(/$REPO/.env*),Read(/$REPO/.vercel/**)"
+    HOOK_SETTINGS="$(mktemp "${TMPDIR:-/tmp}/rumbo-agent-settings.XXXXXX")"
+    printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node %s/scripts/content-agent/bash-guard.mjs"}]}]}}\n' "$REPO" > "$HOOK_SETTINGS"
+    ALLOWED="Bash(pnpm content-worker *),Bash(pnpm -s content-worker *),Read(/$W/**),Edit(/$W/**),Glob(/$W/**),Grep(/$W/**),Read(/$REPO/.claude/prompts/**),WebSearch,WebFetch"
+    DENIED="Read(**/.env*),Edit(**/.env*),Read(~/.ssh/**),Read(~/.config/**),Read(~/.netrc),Read(~/.npmrc),Read(~/.claude*/**),Read(~/.aws/**),Read(/$REPO/.env*),Read(/$REPO/.vercel/**)"
     claude -p "$(cat .claude/prompts/content-agent.md)
 
 Parámetros de esta ejecución: MAX_GUIDES=${MAX_GUIDES:-3}. RUMBO_WORKER_DIR=$RUMBO_WORKER_DIR. Fecha: $(date +%F)." \
       --permission-mode dontAsk \
       --setting-sources "" \
+      --settings "$HOOK_SETTINGS" \
       --tools "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" \
       --allowedTools "$ALLOWED" \
       --disallowedTools "$DENIED" \
       --add-dir "$RUMBO_WORKER_DIR" \
       --max-budget-usd "${MAX_BUDGET_USD:-5}" \
       ${CLAUDE_MODEL:+--model "$CLAUDE_MODEL"} || status=$?
+    rm -f "$HOOK_SETTINGS"
   else
     echo "Sin trabajo de texto: no se invoca a claude."
   fi
