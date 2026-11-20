@@ -71,3 +71,15 @@ test("seed: sin audio commiteado", () => {
   const bad = tracked.filter((f) => /\.(mp3|wav)$/i.test(f));
   assert.deepEqual(bad, []);
 });
+
+test("seed: script sin markdown (apto para TTS)", () => {
+  assert.ok(result.ok);
+  if (!result.ok) return;
+  const md = /(^|\n)\s*(#{1,6}\s|[-*+]\s|\d+\.\s|>\s)|\*\*|__|`|\[[^\]]*\]\([^)]*\)/;
+  for (const g of result.guides) {
+    for (const text of [g.script.long, g.script.short]) {
+      if (text === undefined) continue;
+      assert.ok(!md.test(text), `${g.slug}: el script contiene markdown`);
+    }
+  }
+});
