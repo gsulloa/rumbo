@@ -129,7 +129,7 @@ test("#53: puntos internos con el estándar de la issue", () => {
     const long = countWords(g.script.long);
     assert.ok(long >= 150 && long <= 300, `${g.slug}: script.long tiene ${long} palabras`);
     assert.ok(g.script.short === undefined, `${g.slug}: no debe llevar script.short`);
-    assert.ok(g.audio === undefined, `${g.slug}: no debe declarar audio`);
+    assert.deepEqual(g.audio, { long: "audio-long.mp3" }, `${g.slug}: debe declarar solo audio.long`);
     assert.ok(g.sources.length >= 2, `${g.slug}: ${g.sources.length} fuentes (mínimo 2)`);
     assert.ok(!/\d/.test(g.script.long), `${g.slug}: el script contiene dígitos`);
     assert.ok(

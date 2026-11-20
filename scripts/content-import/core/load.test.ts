@@ -34,8 +34,8 @@ describe("loadContent", () => {
     assert.ok(r.content.guides.filter((g) => g.stop).length >= 5);
     assert.ok(r.content.routes.length >= 2);
     assert.equal(r.content.guideHashes.size, r.content.guides.length);
-    // Solo las 12 guías originales declaran audio.long y audio.short (los MP3 no se commitean); las de #52 son solo texto.
-    assert.equal(r.content.audio.length, 24);
+    // Las 12 guías originales declaran audio.long y audio.short; los 5 puntos de la Lonja solo audio.long (los MP3 no se commitean); las de #52 son solo texto.
+    assert.equal(r.content.audio.length, 29);
   });
 
   it("latitud fuera de rango", async () => {
