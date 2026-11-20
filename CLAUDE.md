@@ -137,6 +137,12 @@ Una rama por issue (`feat/<issue>-<slug>`) desde `main`; nunca commitear en `mai
   o rutas curadas, ni que actualicen o borren `places`. Única excepción: registrar un lugar
   externo (POI de OSM o destacado de Wikipedia) con un `INSERT … ON CONFLICT DO NOTHING` en
   `places` al guardarlo.
+- **Rol de la app en la DB:** en Vercel la app se conecta con `DATABASE_URL_APP` (rol `rumbo_app`,
+  `drizzle/0008_app_role.sql`): `SELECT` en todo, `INSERT` en `places`, nada de escritura en
+  `guides`/`guide_audios`, `INSERT`/`DELETE` en `user_places` y `content_requests`, y RLS en
+  `routes`/`route_items` que impide escribir rutas curadas. **Toda tabla nueva que la app escriba
+  necesita su `GRANT` explícito en la migración que la crea.** Scripts y migraciones usan el rol
+  dueño (`DATABASE_URL_UNPOOLED`).
 - **Datos personales** = `user_places`, `routes` con `user_id`, `trips`, `trip_items`, `visits`,
   `content_requests`. Todo acceso pasa por `src/server/*`, que **recibe el `userId` obtenido de
   `requireUser()`**, nunca del cliente (params, body, formData, cookies propias). **Toda query
