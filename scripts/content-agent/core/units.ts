@@ -75,7 +75,7 @@ function expectText(kind: UnitKind, slug: string): string {
     case "guide":
       return `exactamente 1 guía general: guides/${slug}-es.json (sin stop); si ya existe una guía general, amplíala partiendo de su asContent en placeFile y sube contentVersion en 1`;
     case "stops":
-      return `1 o más puntos internos: guides/${slug}-<punto>-es.json, cada uno con stop.order único y distinto de los ya existentes en placeFile`;
+      return `3 o más puntos internos (5–8 en sitios grandes) que cubran el recorrido completo: guides/${slug}-<punto>-es.json, con stop.order únicos, contiguos y posteriores a los ya existentes en placeFile`;
     case "backfill":
       return `exactamente 1 guía general nueva: guides/${slug}-es.json`;
   }
