@@ -86,7 +86,8 @@ export function OsmPoiSheet({
     });
   }
 
-  const inTrip = match ? hasItem("place", match.id) : false;
+  const savedMatch = match?.saved ? match : null;
+  const inTrip = savedMatch ? hasItem("place", savedMatch.id) : false;
 
   return (
     <div className="flex flex-col gap-3">
@@ -95,7 +96,8 @@ export function OsmPoiSheet({
         <p className="text-sm text-muted-foreground">{osmCategoryLabel(poi.category)}</p>
         {match ? (
           <p className="text-sm">
-            En tu biblioteca · {match.hasGuide ? "Con audioguía" : "Sin audioguía"}
+            {match.saved ? "En tu biblioteca" : "En el catálogo"} ·{" "}
+            {match.hasGuide ? "Con audioguía" : "Sin audioguía"}
           </p>
         ) : null}
       </div>
@@ -122,11 +124,11 @@ export function OsmPoiSheet({
           <Navigation /> Cómo llegar
         </a>
       </div>
-      {match ? (
+      {savedMatch ? (
         <>
           <Button
             disabled={inTrip}
-            onClick={() => addItem({ kind: "place", id: match.id, name: match.name })}
+            onClick={() => addItem({ kind: "place", id: savedMatch.id, name: savedMatch.name })}
           >
             {inTrip ? (
               <>
@@ -139,9 +141,9 @@ export function OsmPoiSheet({
             )}
           </Button>
           <PlaceRequestsLoader
-            key={match.id}
-            placeId={match.id}
-            guideJustRequested={requestedId === match.id}
+            key={savedMatch.id}
+            placeId={savedMatch.id}
+            guideJustRequested={requestedId === savedMatch.id}
           />
         </>
       ) : (
