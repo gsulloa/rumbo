@@ -29,11 +29,11 @@ describe("loadContent", () => {
     const r = await loadContent("content", { skipAudio: false });
     assert.ok(r.ok);
     if (!r.ok) return;
-    assert.equal(r.content.places.length, 12);
-    assert.equal(r.content.guides.length, 12);
-    assert.equal(r.content.routes.length, 2);
-    assert.equal(r.content.guideHashes.size, 12);
-    // Las 12 guías declaran audio.long y audio.short (los MP3 no se commitean).
+    assert.ok(r.content.places.length >= 12);
+    assert.equal(r.content.guides.length, r.content.places.length);
+    assert.ok(r.content.routes.length >= 2);
+    assert.equal(r.content.guideHashes.size, r.content.guides.length);
+    // Solo las 12 guías originales declaran audio.long y audio.short (los MP3 no se commitean); las de #52 son solo texto.
     assert.equal(r.content.audio.length, 24);
   });
 
