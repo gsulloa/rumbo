@@ -20,6 +20,7 @@ import {
   pointFeatureCollection,
   routeLineFeatureCollection,
   routeStopsFeatureCollection,
+  splitClusterMarkers,
 } from "@/lib/map-geojson";
 import {
   BASEMAP_POI_FILTER,
@@ -102,6 +103,97 @@ function addBaseLayers(map: MapLibreMap) {
   });
 }
 
+const NOT_CLUSTER: FilterSpecification = ["!", ["has", "point_count"]];
+const MARKER_LAYER_SUFFIXES = [
+  "-top-label",
+  "-top-circle",
+  "-label",
+  "-circle",
+  "-cluster-count",
+  "-cluster",
+];
+
+function removeMarkerLayer(map: MapLibreMap, srcId: string) {
+  for (const suffix of MARKER_LAYER_SUFFIXES) {
+    if (map.getLayer(`${srcId}${suffix}`)) map.removeLayer(`${srcId}${suffix}`);
+  }
+  if (map.getSource(`${srcId}-top`)) map.removeSource(`${srcId}-top`);
+  if (map.getSource(srcId)) map.removeSource(srcId);
+}
+
+function addMarkerCircle(map: MapLibreMap, id: string, source: string, filter?: FilterSpecification) {
+  map.addLayer({
+    id,
+    type: "circle",
+    source,
+    ...(filter ? { filter } : {}),
+    paint: {
+      "circle-color": ["get", "color"],
+      "circle-radius": ["get", "radius"],
+      "circle-stroke-color": "#FFFFFF",
+      "circle-stroke-width": 2,
+    },
+  });
+}
+
+function addMarkerLabel(
+  map: MapLibreMap,
+  id: string,
+  source: string,
+  opts: { minzoom?: number; filter?: FilterSpecification },
+) {
+  map.addLayer({
+    id,
+    type: "symbol",
+    source,
+    ...(opts.minzoom !== undefined ? { minzoom: opts.minzoom } : {}),
+    ...(opts.filter ? { filter: opts.filter } : {}),
+    layout: {
+      "text-field": ["get", "label"],
+      "text-font": ["Noto Sans Regular"],
+      "text-size": 12,
+      "text-offset": [0, 1.1],
+      "text-anchor": "top",
+      "text-optional": true,
+    },
+    paint: {
+      "text-color": "#0F172A",
+      "text-halo-color": "#FFFFFF",
+      "text-halo-width": 1.5,
+    },
+  });
+}
+
+function addClusterLayers(map: MapLibreMap, srcId: string) {
+  map.addLayer({
+    id: `${srcId}-cluster`,
+    type: "circle",
+    source: srcId,
+    filter: ["has", "point_count"],
+    paint: {
+      "circle-color": "#7C3AED",
+      "circle-opacity": 0.85,
+      "circle-radius": ["step", ["get", "point_count"], 14, 10, 18, 50, 22],
+      "circle-stroke-color": "#FFFFFF",
+      "circle-stroke-width": 2,
+    },
+  });
+  map.addLayer({
+    id: `${srcId}-cluster-count`,
+    type: "symbol",
+    source: srcId,
+    filter: ["has", "point_count"],
+    layout: {
+      "text-field": ["get", "point_count_abbreviated"],
+      "text-font": ["Noto Sans Bold"],
+      "text-size": 12,
+      "text-allow-overlap": true,
+      "text-ignore-placement": true,
+    },
+    paint: { "text-color": "#FFFFFF" },
+  });
+}
+
 export function RumboMap({
   layers,
   onMarkerClick,
@@ -118,6 +210,7 @@ export function RumboMap({
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const circleLayerIdsRef = useRef<string[]>([]);
   const circleToLayerIdRef = useRef<Map<string, string>>(new Map());
+  const clusterLayerToSourceRef = useRef<Map<string, string>>(new Map());
   const lastFitKeyRef = useRef<string | null>(null);
   const addedLayersRef = useRef<Set<string>>(new Set());
 
@@ -245,11 +338,26 @@ export function RumboMap({
       const ids = [...circleLayerIdsRef.current];
       if (!ids.length) return;
       const f = instance.queryRenderedFeatures(e.point, { layers: ids })[0];
-      if (f) markerClicked(f.layer.id, String(f.properties.id));
+      if (f) {
+        markerClicked(f.layer.id, String(f.properties.id));
+        return;
+      }
+      const clusterIds = [...clusterLayerToSourceRef.current.keys()];
+      if (!clusterIds.length) return;
+      const c = instance.queryRenderedFeatures(e.point, { layers: clusterIds })[0];
+      const clusterId = c?.properties?.cluster_id;
+      const srcId = c ? clusterLayerToSourceRef.current.get(c.layer.id) : undefined;
+      if (typeof clusterId !== "number" || !srcId || c.geometry.type !== "Point") return;
+      const [lng, lat] = c.geometry.coordinates;
+      void (instance.getSource(srcId) as GeoJSONSource | undefined)
+        ?.getClusterExpansionZoom(clusterId)
+        .then((z) => instance.easeTo({ center: [lng, lat], zoom: Math.min(z, 18) }))
+        .catch(() => {});
     });
     instance.on("mousemove", (e) => {
       const ids = [...circleLayerIdsRef.current];
-      const hit = ids.length > 0 && instance.queryRenderedFeatures(e.point, { layers: ids }).length > 0;
+      const all = [...ids, ...clusterLayerToSourceRef.current.keys()];
+      const hit = all.length > 0 && instance.queryRenderedFeatures(e.point, { layers: all }).length > 0;
       instance.getCanvas().style.cursor = hit ? "pointer" : "";
     });
 
@@ -259,6 +367,7 @@ export function RumboMap({
       addedLayersRef.current = new Set();
       circleLayerIdsRef.current = [];
       circleToLayerIdRef.current = new Map();
+      clusterLayerToSourceRef.current = new Map();
       lastFitKeyRef.current = null;
       setMap(null);
     };
@@ -270,61 +379,60 @@ export function RumboMap({
     const current = new Set<string>();
     const circleIds: string[] = [];
     const circleToLayer = new Map<string, string>();
+    const clusterToSource = new Map<string, string>();
     for (const layer of layers ?? []) {
       const srcId = `rumbo-layer-${layer.id}`;
+      const topId = `${srcId}-top`;
       const circleId = `${srcId}-circle`;
-      const labelId = `${srcId}-label`;
-      const data = markersToFeatureCollection(layer.markers, layer.style);
+      const topCircleId = `${topId}-circle`;
       const src = map.getSource(srcId) as GeoJSONSource | undefined;
-      if (src) {
-        src.setData(data as GeoJsonData);
+      if (layer.cluster) {
+        const { clustered, top } = splitClusterMarkers(layer.markers);
+        const data = markersToFeatureCollection(clustered, layer.style);
+        const topData = markersToFeatureCollection(top, layer.style);
+        if (src) {
+          src.setData(data as GeoJsonData);
+          setSourceData(map, topId, topData);
+        } else {
+          map.addSource(srcId, {
+            type: "geojson",
+            data: data as GeoJsonData,
+            cluster: true,
+            clusterRadius: 50,
+            clusterMaxZoom: 15,
+          });
+          map.addSource(topId, { type: "geojson", data: topData as GeoJsonData });
+          addClusterLayers(map, srcId);
+          addMarkerCircle(map, circleId, srcId, NOT_CLUSTER);
+          addMarkerLabel(map, `${srcId}-label`, srcId, { minzoom: 14, filter: NOT_CLUSTER });
+          addMarkerCircle(map, topCircleId, topId);
+          addMarkerLabel(map, `${topId}-label`, topId, {});
+        }
+        circleIds.push(circleId, topCircleId);
+        circleToLayer.set(topCircleId, layer.id);
+        clusterToSource.set(`${srcId}-cluster`, srcId);
       } else {
-        map.addSource(srcId, { type: "geojson", data: data as GeoJsonData });
-        map.addLayer({
-          id: circleId,
-          type: "circle",
-          source: srcId,
-          paint: {
-            "circle-color": ["get", "color"],
-            "circle-radius": ["get", "radius"],
-            "circle-stroke-color": "#FFFFFF",
-            "circle-stroke-width": 2,
-          },
-        });
-        map.addLayer({
-          id: labelId,
-          type: "symbol",
-          source: srcId,
-          minzoom: 14,
-          layout: {
-            "text-field": ["get", "label"],
-            "text-font": ["Noto Sans Regular"],
-            "text-size": 12,
-            "text-offset": [0, 1.1],
-            "text-anchor": "top",
-            "text-optional": true,
-          },
-          paint: {
-            "text-color": "#0F172A",
-            "text-halo-color": "#FFFFFF",
-            "text-halo-width": 1.5,
-          },
-        });
+        const data = markersToFeatureCollection(layer.markers, layer.style);
+        if (src) {
+          src.setData(data as GeoJsonData);
+        } else {
+          map.addSource(srcId, { type: "geojson", data: data as GeoJsonData });
+          addMarkerCircle(map, circleId, srcId);
+          addMarkerLabel(map, `${srcId}-label`, srcId, { minzoom: 14 });
+        }
+        circleIds.push(circleId);
       }
       current.add(layer.id);
-      circleIds.push(circleId);
       circleToLayer.set(circleId, layer.id);
     }
     for (const oldId of addedLayersRef.current) {
       if (current.has(oldId)) continue;
-      const srcId = `rumbo-layer-${oldId}`;
-      if (map.getLayer(`${srcId}-label`)) map.removeLayer(`${srcId}-label`);
-      if (map.getLayer(`${srcId}-circle`)) map.removeLayer(`${srcId}-circle`);
-      if (map.getSource(srcId)) map.removeSource(srcId);
+      removeMarkerLayer(map, `rumbo-layer-${oldId}`);
     }
     addedLayersRef.current = current;
     circleLayerIdsRef.current = circleIds;
     circleToLayerIdRef.current = circleToLayer;
+    clusterLayerToSourceRef.current = clusterToSource;
   }, [map, layers]);
 
   // Ruta.

@@ -103,6 +103,7 @@ const NOISE_COORD_TYPES = new Set([
   "country",
   "state",
   "event",
+  "railwaystation",
 ]);
 
 export function isNoiseTitle(title: string): boolean {
