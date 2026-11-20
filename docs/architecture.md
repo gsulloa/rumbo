@@ -7,7 +7,7 @@
 - **Audioguías pregeneradas:** cada lugar o tramo puede tener un audio que se reproduce al recorrer la ruta.
 - **Seguimiento con geolocalización:** recorrer una ruta con la ubicación del dispositivo y registrar visitas.
 - **Contenido bajo demanda:** el usuario solicita guías y audios desde la app; un worker local los genera y los escribe en la DB y en Blob.
-- **Login con Google** y aislamiento por usuario: cada usuario ve solo lo suyo.
+- **Login con Google (Neon Auth).** **Catálogo común:** lugares, guías, audios y rutas curadas los ve todo usuario autenticado y solo los escribe el worker/importador offline. **Datos personales** (biblioteca de lugares guardados, rutas propias, viajes, visitas, solicitudes) aislados por usuario.
 
 IA y TTS quedan fuera del runtime: el contenido se genera offline con el worker de contenido y se escribe en la DB y en Blob. Objetivo de coste cero. Inicialmente un solo usuario.
 
@@ -47,11 +47,14 @@ Archivos: `src/server/neon-auth.ts` (instancia perezosa), `src/server/auth.ts` (
 - **Cookie de sesión en caché:** el proxy la valida localmente (JWT, TTL 5 min, sin red); solo cada ~5 min hay una llamada a Neon Auth para re-emitirla. El proxy reenvía las cookies refrescadas en los headers del request para que el Server Component no vaya upstream ni intente setear cookies durante el render.
 - **Google:** desarrollo con las credenciales compartidas de Neon; producción con credenciales OAuth propias (guía en [`docs/deploy.md`](deploy.md)).
 
-## Aislamiento por usuario y RLS
+## Catálogo común y datos por usuario
 
-- **Regla:** `userId` solo sale de `requireUser()` (nunca del cliente). Toda query de `src/server/*` filtra por `user_id`; los joins con lugares, rutas y audios también; updates y deletes llevan la propiedad en el `WHERE`; las referencias cruzadas (lugar, ruta, audio) se validan en la misma sentencia contra el mismo usuario.
-- **Revisión rápida:** `grep -n "user_id\|userId" src/server/*.ts`.
-- **Decisión RLS: no se activa.** La app usa un único rol (dueño de las tablas) por el driver HTTP `neon-http`: el dueño se salta RLS salvo con `FORCE ROW LEVEL SECURITY`, y el driver no tiene transacciones interactivas para hacer `set_config('app.user_id', …)` por request. La alternativa de Neon (RLS con JWT: rol `authenticated` + JWT de Neon Auth en cada conexión) obliga a reescribir la capa de datos y, si falla, deja la app sin datos en producción. La defensa es la capa única `src/server/*` + `requireUser()` + ownership en SQL + la auditoría. Revisar si se migra a un driver con transacciones o al Data API de Neon.
+- **Catálogo común** = `places`, `guides`, `guide_audios`, `routes` con `user_id IS NULL` (rutas curadas) y sus `route_items`. Se lee sin filtro de usuario, pero siempre tras `requireUser()` (nada es público para anónimos).
+- **Solo el worker y el importador escriben el catálogo** (`scripts/*`, credencial de admin de `.env.local`). La app no tiene funciones ni Server Actions que escriban `guides`, `guide_audios` o rutas curadas, ni que actualicen o borren `places`. Única excepción: registrar un lugar externo (POI de OSM o destacado de Wikipedia) con `INSERT … ON CONFLICT DO NOTHING` en `places` al guardarlo (más el vínculo en `user_places`, en un solo `db.batch`).
+- **Datos personales** = `user_places`, `routes` con `user_id`, `trips`, `trip_items`, `visits`, `content_requests`. `userId` solo sale de `requireUser()` (nunca del cliente); toda query sobre datos personales filtra por `user_id`; updates y deletes llevan la propiedad en el `WHERE`. Las rutas que referencia un viaje deben ser propias o curadas; las que se anidan, propias; cualquier lugar del catálogo es referenciable.
+- Las solicitudes de otros usuarios solo se muestran como estado (`mine: false`), sin identidad.
+- **Revisión rápida:** `grep -n "user_id\|userId" src/server/*.ts` y comprobar que las funciones de catálogo no escriban.
+- **Decisión RLS: no se activa.** La app usa un único rol (dueño de las tablas) por el driver HTTP `neon-http`: el dueño se salta RLS salvo con `FORCE ROW LEVEL SECURITY`, y el driver no tiene transacciones interactivas para hacer `set_config('app.user_id', …)` por request. La alternativa de Neon (RLS con JWT: rol `authenticated` + JWT de Neon Auth en cada conexión) obliga a reescribir la capa de datos y, si falla, deja la app sin datos en producción. La defensa es la capa única `src/server/*` + `requireUser()` + ownership en SQL + la auditoría. Hacer cumplir «solo el worker escribe el catálogo» en la DB con un rol de Postgres restringido para la app es la issue #82.
 
 ## cacheComponents y datos por usuario
 
@@ -169,21 +172,21 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 ### Rutas jerárquicas (RB-8)
 
 - **Módulos:** `src/server/routes.ts` (lecturas y escrituras), `src/app/actions/routes.ts` (Server Actions con zod) y `src/lib/route-editor.ts` (lógica pura del editor, con test).
-- **Un round-trip por pantalla:** el grafo completo del usuario (rutas, ítems y lugares) se carga en un solo `db.batch` (tope 300 rutas / 500 lugares). Duración, `canNest` y orden por cercanía se calculan en JS; solo los conteos de uso en viajes van en SQL.
+- **Un round-trip por pantalla:** el grafo visible (rutas propias + curadas, ítems y lugares) se carga en un solo `db.batch` (tope 300 rutas / 1000 lugares: biblioteca + usados por rutas visibles + catálogo con guía). Duración, `canNest` y orden por cercanía se calculan en JS; solo los conteos de uso en viajes van en SQL.
 - **Guardar** reemplaza los ítems en un `db.batch` atómico (`update routes` + `delete route_items` + `insert route_items` con posiciones 0..n-1); `createRoute` genera el `id` en el servidor para insertar ruta e ítems en el mismo batch.
-- **Validación (D14):** cada lugar y subruta referenciada debe ser del usuario, luego `validateRouteGraph({maxDepth: 1})` sobre un grafo simulado. El trigger `route_items_nesting` queda como respaldo y su error se traduce con `routeNestingErrorMessage`.
+- **Validación (D14):** cada lugar debe existir en el catálogo y cada subruta ser propia (las curadas no se editan ni se anidan), luego `validateRouteGraph({maxDepth: 1})` sobre un grafo simulado. El trigger `route_items_nesting` queda como respaldo y su error se traduce con `routeNestingErrorMessage`.
 - **Borrar** se bloquea si la ruta se usa en otras rutas o en viajes (mensaje con los nombres); las FK `restrict` son el respaldo.
 - **404:** un id ajeno, inexistente o no uuid devuelve `notFound()` en detalle y editor.
-- **`getRouteGraph(userId, ids)`** es el contrato para RB-13: rutas pedidas del usuario + sus hijas directas y los lugares que usan.
+- **`getRouteGraph(userId, ids)`** es el contrato para RB-13: rutas pedidas (propias o curadas) + sus hijas directas y los lugares que usan.
 
 ### Viajes (RB-13)
 
 - Módulos: `src/server/trips.ts`, `src/app/actions/trips.ts`, `src/lib/trip-itinerary.ts` (+ test) y pantallas `/viajes/**`.
 - **Rutas vivas (D9):** `trip_items` referencia `routes.id`; el itinerario se aplana al leer, así que editar una ruta cambia todos los viajes que la usan. Reutilizar una ruta no copia lugares, guías ni rutas: sólo inserta una fila en `trip_items`.
 - **Cálculo del itinerario:** «Optimizar» = `planTrip` (lugares sueltos + rutas como bloques: entrada = primera parada, salida = última, orden interno fijo) con el tiempo disponible como presupuesto; los excluidos no se guardan. Totales = paradas aplanadas y deduplicadas (primera aparición) en el orden actual, haversine × 1,3 a 4,5 km/h desde la partida + visitas. `planned_total_minutes` lo calcula el servidor con la misma función. Límite: `planTrip` cuenta dos veces un lugar repetido al decidir exclusiones.
-- **Borrador:** `/viajes/nuevo` precarga el borrador de `localStorage`, descarta ids que no son del usuario y lo vacía al guardar.
+- **Borrador:** `/viajes/nuevo` precarga el borrador de `localStorage`, descarta ids inexistentes o no visibles para el usuario y lo vacía al guardar.
 - **Lecturas:** planificador = 1 round-trip (`getRouteEditorData`) + viaje en paralelo al editar; lista y detalle = 1 `db.batch` + `getRouteGraph`.
-- **Seguridad (D14):** cada `place_id`/`route_id` se valida como del usuario antes de escribir; update/delete con `id` + `user_id`; ids ajenos → 404.
+- **Seguridad (D14):** cada `place_id` se valida como existente en el catálogo y cada `route_id` como propia o curada antes de escribir; update/delete del viaje con `id` + `user_id`; ids ajenos → 404.
 - **Borrar** un viaje no borra lugares, rutas ni visitas (`visits.trip_id` → null).
 - **Partida:** un único punto elegido por el usuario (`start_lat/lng`, 5 decimales); no se guarda rastro.
 
@@ -191,8 +194,8 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 
 - **Desde el cliente (D10):** el modo «Explorar todo» consulta Overpass directamente desde el navegador: cero invocaciones de Vercel, cuota por IP del usuario, CORS abierto y sin secretos. `POST` con cuerpo `application/x-www-form-urlencoded` (petición CORS simple, sin preflight). Endpoints configurables con `NEXT_PUBLIC_OVERPASS_URL` (lista separada por comas, con fallback ante un error de red o HTTP).
 - **Política respetada** ([instancias públicas](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances)): solo zoom >= 15; debounce de 800 ms (además de los 400 ms del mapa); `AbortController`; grilla de 0,01° con caché LRU de 64 celdas y TTL de 15 min en memoria; `[timeout:15]` y `out center tags 300`; backoff de 2/4/8 s ante 429/504; máximo 40 celdas por vista.
-- **Persistencia:** solo se guarda el POI que el usuario agrega (`origin = 'osm'`, slug `<nombre>-osm-<tipo>-<id>`, `sources` OSM/ODbL, `osm_tags` con lista blanca de 19 claves), idempotente por `(user_id, osm_type, osm_id)`.
-- **Coincidencias con la biblioteca:** Server Action `matchOsmPlaces`, una por lote de POIs nuevos.
+- **Persistencia:** solo se guarda el POI que el usuario agrega (`origin = 'osm'`, slug `<nombre>-osm-<tipo>-<id>`, `sources` OSM/ODbL, `osm_tags` con lista blanca de 19 claves), dedup global por `(osm_type, osm_id)`: guardar = registrar el POI en el catálogo (`ON CONFLICT DO NOTHING`) + vínculo en `user_places`.
+- **Coincidencias con el catálogo:** Server Action `matchOsmPlaces`, una por lote de POIs nuevos.
 - **Atribución:** control del mapa + `OsmAttribution` en la hoja; RB-6 debe usarla en la ficha de lugares con `origin = osm`.
 - **Contrato de capa:** `ExploreLayerResult` gana `overlay?` (avisos de estado bajo el buscador).
 
@@ -208,7 +211,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 | Límite | Regla de diseño |
 |---|---|
 | Neon: 100 CU-h/mes, scale-to-zero a los 5 min | Nada de polling, keep-alive ni crons que despierten la DB. Datos con Server Components y Server Actions, una sola consulta agregada por pantalla. El seguimiento de ruta corre en el cliente y escribe solo eventos discretos (p. ej. "visitado"), nunca la posición en bucle. |
-| Neon: 1 GB de almacenamiento | Sin audios, imágenes ni blobs en la DB (van a Vercel Blob). Solo índices necesarios (`(user_id, …)`). |
+| Neon: 1 GB de almacenamiento | Sin audios, imágenes ni blobs en la DB (van a Vercel Blob). Solo índices necesarios (`(user_id, …)` en datos personales, únicos de dedup en catálogo). |
 | Neon Auth: solo regiones AWS, front y back en el mismo dominio | Funciones de Vercel en la región más cercana a Neon (`vercel.json` → `regions`). Sin dominios cruzados. |
 | Vercel: 4 h de CPU activa y 1M invocaciones al mes | Sin fetch del cliente en bucle. Agregaciones en SQL, no en JS. Listados paginados (limit/cursor). |
 | Vercel: cron como máximo 1 vez al día | Sin crons; todo se calcula al leer. |
@@ -220,29 +223,31 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 
 ## Modelo de datos
 
-9 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` y `0002_owner_checks` custom, `0003_wikipedia_places`, `0004_site_stops` y `0005_content_requests` generadas, `0006_content_requests_owner` custom).
+10 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` y `0002_owner_checks` custom, `0003_wikipedia_places`, `0004_site_stops` y `0005_content_requests` generadas, `0006_content_requests_owner` custom, `0007_global_catalog` generada + reescrita con prechecks y backfill).
 
 ### Convenciones comunes
 - `id uuid` (`gen_random_uuid()`).
-- `user_id uuid not null` → `neon_auth.user(id)` `on delete cascade`.
+- `user_id uuid not null` → `neon_auth.user(id)` `on delete cascade` **solo en tablas personales** (`user_places`, `trips`, `visits`, `content_requests`). `places`, `guides` y `guide_audios` son catálogo y no lo llevan; `routes.user_id` es nullable (`NULL` = ruta curada; el check `routes_catalog_slug` exige slug si y solo si es curada).
 - `created_at` / `updated_at` `timestamptz`.
 - Coordenadas `lat` / `lng` `double precision` en grados decimales WGS84 (`[lng, lat]` en GeoJSON y MapLibre). `Bbox = [west, south, east, north]`.
-- Las tablas hijas (`guide_audios`, `route_items`, `trip_items`) no tienen `user_id`: heredan el dueño del padre y se consultan siempre con join al padre filtrado por `user_id`.
-- La DB valida que las referencias cruzadas sean del mismo usuario con triggers `BEFORE INSERT/UPDATE` (`drizzle/0002_owner_checks.sql`, código `RB004`): `route_items.place_id`, `trip_items.place_id`, `trip_items.route_id`, `guides.place_id`, `visits.place_id`, `visits.trip_id`, `content_requests.place_id` y `content_requests.guide_id` (este último también exige que la guía sea del mismo lugar; trigger en `drizzle/0006_content_requests_owner.sql`), además de `RB003` en `route_items.child_route_id`. Se eligieron triggers y no FK compuestas `(id, user_id)` porque `route_items`/`trip_items` no tienen `user_id` y añadirlo obligaría a cambiar columnas y todos los inserts. Límite: no reaccionan a un cambio de `user_id` en el padre (la app nunca lo cambia). `trips.current_place_id` todavía no está cubierto. `src/server/*` sigue validando antes de escribir; los triggers son la segunda línea.
+- Las tablas hijas (`guide_audios`, `route_items`, `trip_items`) no tienen `user_id`: heredan el dueño del padre y se consultan siempre con join al padre (`guide_audios` y los `route_items` de rutas curadas son catálogo; `trip_items` y los `route_items` de rutas propias, con el padre filtrado por `user_id`).
+- Triggers vigentes tras `drizzle/0007_global_catalog.sql` (códigos `RB001`–`RB004`): `route_items_nesting` (anidamiento; la hija debe tener el mismo dueño que la padre, `NULL` = catálogo, `RB003`), `trip_items_owner` (la ruta debe ser del dueño del viaje o curada), `visits_owner` (el viaje debe ser del mismo usuario) y `content_requests_owner` (la guía debe ser del mismo lugar). Ya no existen `guides_owner` ni `route_items_owner`: lugares y guías son catálogo. Se eligieron triggers y no FK compuestas `(id, user_id)` porque `route_items`/`trip_items` no tienen `user_id`. Límite: `trips.current_place_id` no está cubierto. `src/server/*` sigue validando antes de escribir; los triggers son la segunda línea.
+- `0007` **no es compatible hacia atrás**: el código anterior filtra por `places.user_id`. Se aplica y se despliega junto (ver [deploy.md](./deploy.md)).
 
 ### Entidades
 
 | Tabla | Columnas clave | Únicos | Notas |
 |---|---|---|---|
-| `places` | `slug`, `name`, `summary?`, `lat`, `lng`, `city?`, `country?`, `categories[]`, `sources`, `photos`, `estimated_visit_minutes`, `origin` (`curated`/`osm`/`wikipedia`), `osm_type?`, `osm_id?`, `osm_tags?`, `wikidata_id?` | `(user_id, slug)`, parcial `(user_id, osm_type, osm_id)`, parcial `(user_id, wikidata_id)` | Un lugar puede no tener guía. Checks de rangos lat/lng, minutos 1–600, slug. |
-| `guides` | `place_id`, `slug`, `language`, `title`, `summary`, `body`, `script_long`, `script_short?`, `sources`, `content_version`, `content_hash`, `stop_position?` | `(user_id, slug)`, `(place_id, language) WHERE stop_position IS NULL` | Guía general (`stop_position` nulo) o punto interno de un sitio (orden ≥ 1). |
+| `places` | `slug`, `name`, `summary?`, `lat`, `lng`, `city?`, `country?`, `categories[]`, `sources`, `photos`, `estimated_visit_minutes`, `origin` (`curated`/`osm`/`wikipedia`), `osm_type?`, `osm_id?`, `osm_tags?`, `wikidata_id?` | `slug`, parcial `(osm_type, osm_id)`, parcial `wikidata_id` (globales) | Catálogo común. Un lugar puede no tener guía. Checks de rangos lat/lng, minutos 1–600, slug. |
+| `guides` | `place_id`, `slug`, `language`, `title`, `summary`, `body`, `script_long`, `script_short?`, `sources`, `content_version`, `content_hash`, `stop_position?` | `slug`, `(place_id, language) WHERE stop_position IS NULL` | Catálogo. Guía general (`stop_position` nulo) o punto interno de un sitio (orden ≥ 1). |
 | `guide_audios` | `guide_id`, `variant` (`long`/`short`), `url`, `duration_seconds`, `bytes`, `sha256`, `content_version` | `(guide_id, variant)` | Solo metadatos; el audio vive en Vercel Blob. |
-| `routes` | `slug?`, `name`, `description?`, `walking_speed_kmh` | parcial `(user_id, slug)` | Contenedor jerárquico. |
+| `routes` | `slug?`, `name`, `description?`, `walking_speed_kmh` | parcial `slug` (global); `user_id` nullable | Contenedor jerárquico. `user_id NULL` = ruta curada (catálogo, con slug); con valor = ruta propia (sin slug). |
+| `user_places` | `user_id`, `place_id`, `created_at` | PK `(user_id, place_id)` | Biblioteca personal: lugares del catálogo guardados por el usuario. |
 | `route_items` | `route_id`, `position`, `place_id` XOR `child_route_id` | `(route_id, place_id)`, `(route_id, child_route_id)`, `(route_id, position)` diferido | Check `route_items_one_target`. |
 | `trips` | `name`, `destination_name`, `destination_lat/lng`, `destination_bbox?`, `available_minutes`, `start_lat/lng?`, `walking_speed_kmh`, `planned_total_minutes?`, `current_place_id?` | — | Viaje planificado. |
 | `trip_items` | `trip_id`, `position`, `place_id` XOR `route_id` | `(trip_id, place_id)`, `(trip_id, route_id)`, `(trip_id, position)` diferido | Check `trip_items_one_target`. |
 | `visits` | `place_id`, `trip_id?`, `status` (`visited`/`skipped`), `visited_at`, `notes?` | — | Historial. |
-| `content_requests` | `kind` (`guide`/`stops`/`audio`), `place_id`, `guide_id?` (obligatorio solo en `audio`), `note?` (≤ 500), `status` (`pending`/`in_progress`/`done`/`failed`), `error?`, `claimed_at?`, `completed_at?` | parciales abiertos (`pending`/`in_progress`): `(user_id, place_id, kind)` para `guide`/`stops` y `(guide_id)` para `audio` | La app crea y cancela (solo `pending`); el worker de #68 reclama y cierra. |
+| `content_requests` | `kind` (`guide`/`stops`/`audio`), `place_id`, `guide_id?` (obligatorio solo en `audio`), `note?` (≤ 500), `status` (`pending`/`in_progress`/`done`/`failed`), `error?`, `claimed_at?`, `completed_at?` | parciales abiertos (`pending`/`in_progress`): `(place_id, kind)` para `guide`/`stops` (global, de cualquier usuario) y `(guide_id)` para `audio` | Personal (`user_id` = quién la pidió). La app crea y cancela (solo `pending`); el worker de #68 reclama y cierra. |
 
 ### Por qué cada `on delete`
 - `user_id`: **cascade** (borrar la cuenta borra todo).
@@ -262,10 +267,10 @@ Un solo nivel. El trigger `route_items_nesting` rechaza con códigos propios: `R
 `src/server/places.ts` (`listPlaces`, `getPlaceById`, `findPlacesByOsmIds`): una consulta cada una, `hasGuide`/`visited` con `exists` en SQL. Las demás unidades agregan funciones en sus propios módulos.
 
 ### OSM
-`origin = 'osm'` exige `osm_id`; `osm_type` y `osm_id` van juntos. Un lugar `curated` puede conservar `osm_type`/`osm_id` (adopción de RB-3). Único parcial `(user_id, osm_type, osm_id)`.
+`origin = 'osm'` exige `osm_id`; `osm_type` y `osm_id` van juntos. Un lugar `curated` puede conservar `osm_type`/`osm_id` (adopción de RB-3). Único parcial global `(osm_type, osm_id)`.
 
 ### Wikipedia (#49)
-`origin = 'wikipedia'` exige `wikidata_id` (QID, `^Q[1-9][0-9]*$`); dedupe por `(user_id, wikidata_id)`. Solo se guardan nombre, coordenadas, QID y fuentes (Wikipedia CC BY-SA 4.0 / Wikidata CC0), sin texto de artículos; slug `<nombre>-wd-<qid>`. El botón «Agregar a la biblioteca» aparece tras «Ver de cerca» cuando el destacado no tiene pareja OSM. Los checks comparan `origin::text` porque `ADD VALUE` no se puede usar en la misma transacción que lo crea (`drizzle-kit migrate` aplica todo en una).
+`origin = 'wikipedia'` exige `wikidata_id` (QID, `^Q[1-9][0-9]*$`); dedupe global por `wikidata_id`. Solo se guardan nombre, coordenadas, QID y fuentes (Wikipedia CC BY-SA 4.0 / Wikidata CC0), sin texto de artículos; slug `<nombre>-wd-<qid>`. El botón «Agregar a la biblioteca» aparece tras «Ver de cerca» cuando el destacado no tiene pareja OSM. Los checks comparan `origin::text` porque `ADD VALUE` no se puede usar en la misma transacción que lo crea (`drizzle-kit migrate` aplica todo en una).
 
 **Destacados (#48/#50).** GeoSearch pide además `description` (Wikidata) y `langlinkscount` en la misma request, sin llamadas a Wikidata. El parseo excluye por el núcleo de la descripción (lista negra de tipos: bancos, organismos, eventos, universidades…) y por título solo cuando no hay descripción. El ranking usa `wikiScore = 0,5·ln(1+length) + 1,2·ln(1+idiomas) + 1,5 si hay término de patrimonio`, calibrado con Valencia y Toledo (`src/lib/fixtures/`). Siguen igual: 6 celdas por vista, debounce de 800 ms y caché de 24 h en memoria.
 
@@ -290,7 +295,7 @@ en [content-import.md](./content-import.md).
 
 - La capa «Mis audioguías» pide los lugares con guía una sola vez (tope 500) al activarse, con una Server Action (`src/app/actions/guides.ts`); mover el mapa no genera requests.
 - El detalle de la hoja se pide al seleccionar un marcador (un request por toque), así `load()` del reproductor corre dentro del gesto.
-- `getPlaceDetail` (`src/server/guides.ts`) usa una sola consulta relacional de Drizzle; todo filtra por `user_id` (lugar, guías, visitas).
+- `getPlaceDetail` (`src/server/guides.ts`) usa una sola consulta relacional de Drizzle; lugar y guías son catálogo; visitas y `saved` (biblioteca) filtran por `user_id`; las solicitudes abiertas son de cualquier usuario y se devuelven como `{kind, guideId, status, mine}`.
 - `/lugares` usa `db.batch` (lista + estadísticas agregadas) en un solo request a Neon; los filtros viven en `searchParams` (`q`, `guia`, `estado`). Tope de 500 filas, sin cursor.
 - «Cerca de mí» ordena en el cliente con haversine; la ubicación nunca sale del navegador.
 - La ficha `/lugares/[slug]` llama `notFound()` dentro de `<Suspense>`: se muestra la UI 404, pero por el streaming el código HTTP puede ser 200.
@@ -318,7 +323,7 @@ Algunos sitios grandes tienen partes con guía propia (la Sala de Contratación 
 ### Solicitudes de contenido (#67)
 
 - **Tipos y estados:** `guide` (escribir o ampliar la guía general), `stops` (puntos internos) y `audio` (audio de una guía concreta, general o punto). Estados `pending` → `in_progress` → `done` | `failed`; la app solo crea (`pending`) y cancela (borra las `pending`).
-- **Sin duplicados abiertos:** dos únicos parciales sobre `pending`/`in_progress`; una solicitud `done` o `failed` no bloquea otra. Una guía con `long` al día (`content_version >= guides.content_version`) no admite solicitud de audio.
+- **Sin duplicados abiertos:** dos únicos parciales sobre `pending`/`in_progress` (globales: si otra persona ya pidió lo mismo, `createContentRequest` devuelve `duplicate: true`); una solicitud `done` o `failed` no bloquea otra. Una guía con `long` al día (`content_version >= guides.content_version`) no admite solicitud de audio.
 - **La ficha sigue con 1 consulta:** `getPlaceDetail` trae las solicitudes abiertas con `with: contentRequests` en la misma consulta relacional.
 - **`/solicitudes`:** una consulta por página, keyset `(created_at desc, id desc)` de 20 con `?cursor=<iso>_<uuid>`; un cursor inválido muestra la primera página.
 - **Sin polling:** el estado se ve al recargar o navegar.
@@ -327,7 +332,7 @@ Algunos sitios grandes tienen partes con guía propia (la Sala de Contratación 
 
 ### Worker de contenido (#68)
 
-- **CLI local** (`pnpm content-worker`, postgres.js, sin Vercel): reutiliza `scripts/content-import/core/*` y no pasa por funciones ni por `src/server/*`. El `userId` sale de `--email`/`RUMBO_OWNER_EMAIL`.
+- **CLI local** (`pnpm content-worker`, postgres.js, sin Vercel): reutiliza `scripts/content-import/core/*` y no pasa por funciones ni por `src/server/*`. Sin `--email`: trabaja sobre el catálogo común y la cola global de solicitudes (de todos los usuarios) con la credencial de admin; el usuario de una solicitud solo indica quién la pidió. `--email` da error de uso (código 2).
 - **Subcomandos:** `queue`, `show`, `stats` (JSON, solo lectura); `claim`, `done`, `fail`, `apply-guide`, `audio` y `run` (dry-run salvo `--commit`).
 - **Directorio de trabajo fuera del repo** (`RUMBO_WORKER_DIR`): el worker se niega a usar o leer archivos del repo; ningún texto ni audio queda en git.
 - **Audio al día:** `guide_audios.content_version >= guides.content_version` por variante (`long` siempre; `short` solo en guías generales con guion corto). Cambiar el guion exige subir `contentVersion`.

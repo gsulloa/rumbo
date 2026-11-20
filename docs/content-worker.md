@@ -13,7 +13,7 @@ audio pasa por el repo.
 - `.env.local` (`vercel env pull .env.local`) con `DATABASE_URL`/`DATABASE_URL_UNPOOLED` y
   `BLOB_READ_WRITE_TOKEN`. Tiene prioridad `DATABASE_URL_UNPOOLED`.
 - Kokoro según `docs/tts.md` (uv, ffmpeg, espeak-ng, modelo en `~/.cache/huggingface`).
-- `RUMBO_OWNER_EMAIL` (o `--email`): el email del usuario dueño de los datos.
+- No hay usuario dueño ni `--email` (pasarlo da un error de uso, código 2): el worker trabaja sobre el catálogo común. La cola incluye las solicitudes de todos los usuarios; lo que se aplica queda en el catálogo común.
 
 ## Subcomandos
 
@@ -108,7 +108,6 @@ diferencias triviales (versión de ffmpeg, metadatos), pero la síntesis puede v
 | 0 | Bien |
 | 1 | Contenido inválido, `stale` o solicitud incompatible |
 | 2 | Uso o configuración (incluye falta de `BLOB_READ_WRITE_TOKEN` con `--commit`) |
-| 3 | No existe el usuario |
 | 4 | Error de escritura en la DB o en Blob |
 | 5 | Falló Kokoro |
 
@@ -255,8 +254,8 @@ primero funciona y que `env` no muestra secretos (exporta antes una variable can
    `CODEX_HOME=~/.codex-rumbo codex login`. Si `node` y `pnpm` vienen de
    nvm, deben estar en el `PATH` de un shell de login (`~/.zprofile`), porque `zsh -lc` no lee
    `~/.zshrc`; el plist añade `/opt/homebrew/bin` al `PATH`.
-1. Crea `~/.config/rumbo/content-agent.env` con `RUMBO_OWNER_EMAIL=…` y, opcionalmente,
-   `MAX_GUIDES`, `AUDIO_LIMIT`, `CODEX_TIMEOUT_MIN`, `CODEX_MODEL`, `RUMBO_CODEX_HOME`.
+1. Crea `~/.config/rumbo/content-agent.env` (ya no necesita `RUMBO_OWNER_EMAIL`) solo con las
+   opcionales: `MAX_GUIDES`, `AUDIO_LIMIT`, `CODEX_TIMEOUT_MIN`, `CODEX_MODEL`, `RUMBO_CODEX_HOME`.
 2. Instala el plist (reemplaza `__REPO__` y `__HOME__`):
 
    ```bash
