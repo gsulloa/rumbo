@@ -93,7 +93,7 @@ export type ContentRequestListItem = {
 
 export async function listContentRequests(
   userId: string,
-  opts: { cursor: { createdAt: Date; id: string } | null },
+  opts: { cursor: { createdAt: string; id: string } | null },
 ): Promise<{ items: ContentRequestListItem[]; nextCursor: string | null }> {
   const { cursor } = opts;
   const rows = await getDb()
@@ -104,6 +104,7 @@ export async function listContentRequests(
       note: contentRequests.note,
       error: contentRequests.error,
       createdAt: contentRequests.createdAt,
+      createdAtMicros: sql<string>`to_char(${contentRequests.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       completedAt: contentRequests.completedAt,
       placeSlug: places.slug,
       placeName: places.name,
@@ -124,7 +125,7 @@ export async function listContentRequests(
       and(
         eq(contentRequests.userId, userId),
         cursor
-          ? sql`(${contentRequests.createdAt}, ${contentRequests.id}) < (${cursor.createdAt.toISOString()}::timestamptz, ${cursor.id}::uuid)`
+          ? sql`(${contentRequests.createdAt}, ${contentRequests.id}) < (${cursor.createdAt}::timestamptz, ${cursor.id}::uuid)`
           : undefined,
       ),
     )
@@ -149,7 +150,7 @@ export async function listContentRequests(
           ? { title: r.guideTitle, stopPosition: r.guideStopPosition }
           : null,
     })),
-    nextCursor: hasMore && last ? encodeRequestCursor(last.createdAt, last.id) : null,
+    nextCursor: hasMore && last ? encodeRequestCursor(last.createdAtMicros, last.id) : null,
   };
 }
 

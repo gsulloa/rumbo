@@ -49,23 +49,25 @@ export function hasCurrentLongAudio(guide: {
   );
 }
 
-/** Cursor `<createdAt ISO>_<uuid>`. */
-export function encodeRequestCursor(createdAt: Date, id: string): string {
-  return `${createdAt.toISOString()}_${id}`;
+/**
+ * Cursor `<createdAt>_<uuid>`. `createdAt` es el texto UTC con precisión de µs que
+ * devuelve Postgres (`YYYY-MM-DDTHH:MI:SS.USZ`), para que la comparación keyset sea exacta.
+ */
+export function encodeRequestCursor(createdAtMicros: string, id: string): string {
+  return `${createdAtMicros}_${id}`;
 }
 
-const isoSchema = z.iso.datetime({ offset: true });
+const microsSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
 const uuidSchema = z.uuid();
 
-/** null si falta o es inválido (ISO 8601 con zona + uuid). */
-export function decodeRequestCursor(raw: unknown): { createdAt: Date; id: string } | null {
+/** null si falta o es inválido (timestamp UTC con µs + uuid). */
+export function decodeRequestCursor(raw: unknown): { createdAt: string; id: string } | null {
   if (typeof raw !== "string") return null;
   const cut = raw.lastIndexOf("_");
   if (cut <= 0) return null;
-  const iso = isoSchema.safeParse(raw.slice(0, cut));
+  const ts = microsSchema.safeParse(raw.slice(0, cut));
   const id = uuidSchema.safeParse(raw.slice(cut + 1));
-  if (!iso.success || !id.success) return null;
-  const createdAt = new Date(iso.data);
-  if (Number.isNaN(createdAt.getTime())) return null;
-  return { createdAt, id: id.data };
+  if (!ts.success || !id.success) return null;
+  if (Number.isNaN(new Date(ts.data).getTime())) return null;
+  return { createdAt: ts.data, id: id.data };
 }
