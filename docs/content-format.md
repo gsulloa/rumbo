@@ -1,7 +1,7 @@
 # Formato de contenido (RB-2)
 
 Contrato del JSON de lugares, audioguías y rutas. Lo produce el agente de contenido
-(`.claude/prompts/content-agent.md`) y lo aplica `pnpm content-worker apply-guide` (guías sueltas), o lo
+(`scripts/content-agent/prompt.md`) y lo aplica `pnpm content-worker apply-guide` (guías sueltas), o lo
 importa en bloque `pnpm content-import --dir <carpeta>`. Los schemas viven en `src/lib/content/` (zod puro,
 sin DB ni Node). El repo no contiene contenido: la DB es la única fuente.
 

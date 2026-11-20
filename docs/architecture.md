@@ -106,7 +106,7 @@ Vercel Blob, store público, subida offline (script o action admin) y reproducci
 
 ### Contenido generado (IA y TTS)
 
-Fuera del runtime. Pipeline offline → JSON validado con zod en la importación + audios en Blob. Sin claves de IA en Vercel. El texto lo escribe un agente Claude Code local (`.claude/prompts/content-agent.md`) y lo aplica el worker (#68).
+Fuera del runtime. Pipeline offline → JSON validado con zod en la importación + audios en Blob. Sin claves de IA en Vercel. El texto lo escribe un agente local con Codex CLI (`scripts/content-agent/prompt.md`) en un sandbox sin credenciales, y lo aplica el worker (#68, #76).
 
 ## Planificador
 
@@ -334,7 +334,7 @@ Algunos sitios grandes tienen partes con guía propia (la Sala de Contratación 
 - **Bloqueo por `content_hash`:** al registrar un audio, la transacción hace `select … for update` de la guía con su hash; si cambió mientras corría Kokoro, no se registra.
 - **Conexiones cortas:** `audio` y `run` cierran la conexión mientras corre Kokoro y abren otra para escribir; sin keep-alive.
 - **Kokoro en modo manifiesto** (`--manifest/--report`), con sus MP3 temporales en el directorio de trabajo.
-- **Agente con `launchd`:** `scripts/content-agent/run.sh` una vez al día; audio primero (sin agente) y `claude -p` solo si hay texto pendiente. Sin crons de Vercel.
+- **Agente con `launchd`:** `scripts/content-agent/run.sh` una vez al día; audio primero (sin agente) y `codex exec` (vía `scripts/content-agent/text-agent.ts`) solo si hay texto pendiente. Sin crons de Vercel.
 - Detalle en `docs/content-worker.md`.
 
 ### Offline (RB-10)
