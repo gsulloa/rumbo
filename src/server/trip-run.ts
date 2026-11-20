@@ -21,6 +21,8 @@ export type TripRunData = {
   currentPlaceId: string | null;
   visits: RunVisit[];
   guides: Record<string, RunGuide>;
+  /** Epoch ms de la lectura; TripRunView refresca si los datos están viejos. */
+  fetchedAt: number;
 };
 
 export async function getTripRun(userId: string, tripId: string): Promise<TripRunData | null> {
@@ -80,5 +82,12 @@ export async function getTripRun(userId: string, tripId: string): Promise<TripRu
       };
     }
   }
-  return { trip, currentPlaceId: currentRows[0].currentPlaceId, visits: visitList, guides: guideMap };
+  // Corre tras requireUser() (connection()): marca de frescura para TripRunView.
+  return {
+    trip,
+    currentPlaceId: currentRows[0].currentPlaceId,
+    visits: visitList,
+    guides: guideMap,
+    fetchedAt: Date.now(),
+  };
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useEffectEvent, useMemo, useState, useTransition } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, LocateFixed } from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -25,11 +26,40 @@ import type { TripRunState } from "@/server/visits";
 import { TripRunCurrentStop } from "./trip-run-current-stop";
 import { TripRunStopList } from "./trip-run-stop-list";
 
+const STALE_MS = 30_000;
+
 export function TripRunView({ data }: { data: TripRunData }) {
   const { trip } = data;
   const [visits, setVisits] = useState(data.visits);
   const [savedCurrent, setSavedCurrent] = useState(data.currentPlaceId);
+  const [syncedData, setSyncedData] = useState(data);
+  if (syncedData !== data) {
+    setSyncedData(data);
+    setVisits(data.visits);
+    setSavedCurrent(data.currentPlaceId);
+  }
   const [pending, startTransition] = useTransition();
+  const busyRef = useRef(false);
+  const [marking, setMarking] = useState(false);
+  const router = useRouter();
+  const refreshIfStale = useEffectEvent(() => {
+    if (Date.now() - data.fetchedAt > STALE_MS) router.refresh();
+  });
+  useEffect(() => {
+    refreshIfStale();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshIfStale();
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) refreshIfStale();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, []);
   const { load, setQueueHandlers } = usePlayer();
   const geo = useGeolocation();
   const { start: startGeo, stop: stopGeo } = geo;
@@ -95,15 +125,31 @@ export function TripRunView({ data }: { data: TripRunData }) {
     [userLat, userLng],
   );
 
+  const queuedStopRef = useRef<string | null>(null);
+  const flushingRef = useRef(false);
+
+  // Un solo request a la vez; los toques intermedios se descartan y se envía el último.
   function selectStop(placeId: string) {
     if (placeId === run.currentPlaceId) return;
-    const prev = savedCurrent;
     setSavedCurrent(placeId);
+    queuedStopRef.current = placeId;
+    if (flushingRef.current) return;
+    flushingRef.current = true;
+    let confirmed = savedCurrent; // último valor confirmado por el servidor
     startTransition(async () => {
-      const r = await setTripCurrentPlaceAction({ tripId: trip.id, placeId });
-      if (!r.ok) {
-        setSavedCurrent(prev);
-        toast.error(r.error);
+      try {
+        while (queuedStopRef.current) {
+          const target = queuedStopRef.current;
+          queuedStopRef.current = null;
+          const r = await setTripCurrentPlaceAction({ tripId: trip.id, placeId: target });
+          if (r.ok) confirmed = target;
+          else if (queuedStopRef.current === null) {
+            setSavedCurrent(confirmed);
+            toast.error(r.error);
+          }
+        }
+      } finally {
+        flushingRef.current = false;
       }
     });
   }
@@ -126,32 +172,44 @@ export function TripRunView({ data }: { data: TripRunData }) {
   }
 
   async function markVisited(notes: string): Promise<boolean> {
-    if (!current) return false;
-    const { id, name } = current.place;
-    const r = await markVisitedAction({
-      tripId: trip.id,
-      placeId: id,
-      notes: notes.trim() || undefined,
-    });
-    if (r.ok && r.trip) {
-      applyState(r.trip);
-      toast.success(`«${name}» visitado`, { action: { label: "Deshacer", onClick: undo } });
-      return true;
+    if (!current || busyRef.current) return false;
+    busyRef.current = true;
+    setMarking(true);
+    try {
+      const { id, name } = current.place;
+      const r = await markVisitedAction({
+        tripId: trip.id,
+        placeId: id,
+        notes: notes.trim() || undefined,
+      });
+      if (r.ok && r.trip) {
+        applyState(r.trip);
+        toast.success(`«${name}» visitado`, { action: { label: "Deshacer", onClick: undo } });
+        return true;
+      }
+      if (!r.ok) toast.error(r.error);
+      return false;
+    } finally {
+      busyRef.current = false;
+      setMarking(false);
     }
-    if (!r.ok) toast.error(r.error);
-    return false;
   }
 
   function skip() {
-    if (!current) return;
+    if (!current || busyRef.current) return;
+    busyRef.current = true;
     const placeId = current.place.id;
     startTransition(async () => {
-      const r = await markSkippedAction({ tripId: trip.id, placeId });
-      if (r.ok && r.trip) {
-        applyState(r.trip);
-        toast("Parada omitida", { action: { label: "Deshacer", onClick: undo } });
-      } else if (!r.ok) {
-        toast.error(r.error);
+      try {
+        const r = await markSkippedAction({ tripId: trip.id, placeId });
+        if (r.ok && r.trip) {
+          applyState(r.trip);
+          toast("Parada omitida", { action: { label: "Deshacer", onClick: undo } });
+        } else if (!r.ok) {
+          toast.error(r.error);
+        }
+      } finally {
+        busyRef.current = false;
       }
     });
   }
@@ -286,7 +344,7 @@ export function TripRunView({ data }: { data: TripRunData }) {
                 walkMinutes={minutes}
                 hasGuide={current.place.hasGuide}
                 canListen={guided.has(current.place.id)}
-                pending={pending}
+                pending={pending || marking}
                 onListen={listen}
                 onMarkVisited={markVisited}
                 onSkip={skip}
