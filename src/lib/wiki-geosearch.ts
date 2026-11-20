@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { haversineMeters } from "./geo.ts";
 import type { Bbox, LatLng } from "./map-types.ts";
 import type { OsmPoi } from "./overpass.ts";
@@ -220,3 +221,36 @@ export function matchWikiToOsm(
   }
   return best;
 }
+
+export const WIKIDATA_QID_REGEX = /^Q[1-9]\d*$/;
+
+export function wikidataUrl(qid: string): string {
+  return `https://www.wikidata.org/wiki/${qid}`;
+}
+
+function slugBase(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+    .replace(/-+$/g, "");
+}
+
+/** Slug estable de un lugar guardado desde Wikipedia: `<nombre>-wd-<qid>`. */
+export function wikiSlug(title: string, qid: string): string {
+  const base = slugBase(wikiLabel(title));
+  const id = qid.toLowerCase();
+  return base ? `${base}-wd-${id}` : `wd-${id}`;
+}
+
+export const wikiPlaceInputSchema = z.strictObject({
+  pageId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  title: z.string().trim().min(1).max(300),
+  wikidata: z.string().max(20).regex(WIKIDATA_QID_REGEX),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+export type WikiPlaceInput = z.infer<typeof wikiPlaceInputSchema>;

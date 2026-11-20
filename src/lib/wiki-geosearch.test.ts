@@ -10,6 +10,8 @@ import {
   wikiCellsForBbox,
   wikiLabel,
   wikiMissingCells,
+  wikiPlaceInputSchema,
+  wikiSlug,
 } from "./wiki-geosearch.ts";
 import type { OsmPoi } from "./overpass.ts";
 
@@ -104,4 +106,28 @@ test("wikiMissingCells filtra las celdas ya cacheadas y conserva el orden", () =
   const cached = new Set(["b"]);
   assert.deepEqual(wikiMissingCells(["a", "b", "c"], (k) => cached.has(k)), ["a", "c"]);
   assert.deepEqual(wikiMissingCells(["b"], (k) => cached.has(k)), []);
+});
+
+test("wikiSlug: normaliza el título y añade el QID", () => {
+  assert.equal(wikiSlug("Torres de Serranos", "Q1192737"), "torres-de-serranos-wd-q1192737");
+  assert.equal(
+    wikiSlug("Catedral de Santa María (Valencia)", "Q5"),
+    "catedral-de-santa-maria-wd-q5",
+  );
+  assert.equal(wikiSlug("東京", "Q1490"), "wd-q1490");
+});
+
+test("wikiPlaceInputSchema: acepta lo válido y rechaza lo inválido", () => {
+  const ok = { pageId: 1, title: "Torres de Serranos", wikidata: "Q1192737", lat: 39.4791, lng: -0.3759 };
+  assert.equal(wikiPlaceInputSchema.safeParse(ok).success, true);
+  for (const bad of [
+    { ...ok, wikidata: "q1" },
+    { ...ok, wikidata: "Q0" },
+    { ...ok, wikidata: "Q1 " },
+    { ...ok, lat: 91 },
+    { ...ok, extra: 1 },
+    { ...ok, title: "   " },
+  ]) {
+    assert.equal(wikiPlaceInputSchema.safeParse(bad).success, false);
+  }
 });

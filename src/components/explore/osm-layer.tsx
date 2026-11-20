@@ -11,8 +11,9 @@ import {
 } from "@/lib/basemap-pois";
 import type { MapMarker } from "@/lib/map-types";
 import { OSM_MIN_ZOOM, osmPoiKey, type OsmPoi } from "@/lib/overpass";
-import { matchWikiToOsm, wikiLabel } from "@/lib/wiki-geosearch";
+import { matchWikiToOsm, wikiLabel, type WikiPlace } from "@/lib/wiki-geosearch";
 import type { OsmPlaceMatch } from "@/server/places";
+import type { WikipediaPlaceMatch } from "@/server/wikipedia-places";
 import { OsmPoiSheet } from "./osm-poi-sheet";
 import type { ExploreLayer } from "./types";
 import { useOsmPois } from "./use-osm-pois";
@@ -29,6 +30,7 @@ const EMPTY_POIS: OsmPoi[] = [];
 /**
  * Zoom 12–<14: destacados de Wikipedia; >=14: POIs de los vector tiles de OpenFreeMap (capa `poi`)
  * con destacados por notoriedad y el resto agrupado (#46), enriquecidos opcionalmente con Overpass (>=15, #36).
+ * Sin pareja OSM, el destacado se puede guardar como lugar de Wikipedia (#49).
  */
 export const useOsmLayer: ExploreLayer = ({
   view,
@@ -79,6 +81,48 @@ export const useOsmLayer: ExploreLayer = ({
       .catch(release);
   }, [active, pois]);
 
+  // «Ver de cerca»: encuadra el destacado y, cuando llegan los POIs de los tiles, selecciona el emparejado.
+  const [focus, setFocus] = useState<{ place: WikiPlace; at: number } | null>(null);
+  const focusId = focus ? `wiki:${focus.place.pageId}` : null;
+  const [wikiSaved, setWikiSaved] = useState<Record<number, WikipediaPlaceMatch>>({});
+  const focusActive =
+    active &&
+    focus !== null &&
+    osmZone &&
+    view !== null &&
+    focus.place.lng >= view.bbox[0] &&
+    focus.place.lng <= view.bbox[2] &&
+    focus.place.lat >= view.bbox[1] &&
+    focus.place.lat <= view.bbox[3];
+  const focusMatch = useMemo(
+    () => (focusActive && focus && tile ? matchWikiToOsm(focus.place, pois) : null),
+    [focusActive, focus, tile, pois],
+  );
+  const focusInView =
+    focus !== null &&
+    view !== null &&
+    focus.place.lng >= view.bbox[0] &&
+    focus.place.lng <= view.bbox[2] &&
+    focus.place.lat >= view.bbox[1] &&
+    focus.place.lat <= view.bbox[3];
+  const focusStale =
+    focus !== null &&
+    ((selectedId !== null && selectedId !== focusId) || (view !== null && !focusInView));
+  if (focusStale) setFocus(null); // ajuste de estado durante el render (patrón de React)
+  const focusUnmatched = focusActive && focus !== null && tile !== null && focusMatch === null;
+  const handledRef = useRef(0);
+  useEffect(() => {
+    if (!focus || !focusMatch || handledRef.current === focus.at) return;
+    handledRef.current = focus.at;
+    onSelect(osmPoiKey(focusMatch.osmType, focusMatch.osmId));
+  }, [focus, focusMatch, onSelect]);
+  const unmatchedRef = useRef(0);
+  useEffect(() => {
+    if (!focus || !focusUnmatched || unmatchedRef.current === focus.at) return;
+    unmatchedRef.current = focus.at;
+    onSelect(`wiki:${focus.place.pageId}`);
+  }, [focus, focusUnmatched, onSelect]);
+
   const markers = useMemo<MapMarker[]>(() => {
     if (!active) return EMPTY_MARKERS;
     if (wikiZone) {
@@ -89,12 +133,12 @@ export const useOsmLayer: ExploreLayer = ({
           lat: w.lat,
           lng: w.lng,
           label: wikiLabel(w.title),
-          state: id === selectedId ? "selected" : "external",
+          state: id === selectedId ? "selected" : wikiSaved[w.pageId] ? "pending" : "external",
           prominent: true,
         };
       });
     }
-    return pois.map((p) => {
+    const osmMarkers = pois.map((p): MapMarker => {
       const key = osmPoiKey(p.osmType, p.osmId);
       return {
         id: key,
@@ -105,45 +149,44 @@ export const useOsmLayer: ExploreLayer = ({
         prominent: prominent.has(key),
       };
     });
-  }, [active, wikiZone, wiki.places, pois, matches, selectedId, prominent]);
+    if (focusUnmatched && focus && focusId) {
+      osmMarkers.push({
+        id: focusId,
+        lat: focus.place.lat,
+        lng: focus.place.lng,
+        label: wikiLabel(focus.place.title),
+        state:
+          focusId === selectedId
+            ? "selected"
+            : wikiSaved[focus.place.pageId]
+              ? "pending"
+              : "external",
+        prominent: true,
+      });
+    }
+    return osmMarkers;
+  }, [
+    active,
+    wikiZone,
+    wiki.places,
+    pois,
+    matches,
+    selectedId,
+    prominent,
+    focus,
+    focusUnmatched,
+    focusId,
+    wikiSaved,
+  ]);
 
-  // «Ver de cerca»: encuadra el destacado y, cuando llegan los POIs de los tiles, selecciona el emparejado.
-  const [focus, setFocus] = useState<{ lat: number; lng: number; title: string; at: number } | null>(
-    null,
-  );
-  const focusActive =
-    active &&
-    focus !== null &&
-    osmZone &&
-    view !== null &&
-    focus.lng >= view.bbox[0] &&
-    focus.lng <= view.bbox[2] &&
-    focus.lat >= view.bbox[1] &&
-    focus.lat <= view.bbox[3];
-  const focusMatch = useMemo(
-    () => (focusActive && focus && tile ? matchWikiToOsm(focus, pois) : null),
-    [focusActive, focus, tile, pois],
-  );
-  const focusInView =
-    focus !== null &&
-    view !== null &&
-    focus.lng >= view.bbox[0] &&
-    focus.lng <= view.bbox[2] &&
-    focus.lat >= view.bbox[1] &&
-    focus.lat <= view.bbox[3];
-  const focusStale = focus !== null && (selectedId !== null || (view !== null && !focusInView));
-  if (focusStale) setFocus(null); // ajuste de estado durante el render (patrón de React)
-  const handledRef = useRef(0);
-  useEffect(() => {
-    if (!focus || !focusMatch || handledRef.current === focus.at) return;
-    handledRef.current = focus.at;
-    onSelect(osmPoiKey(focusMatch.osmType, focusMatch.osmId));
-  }, [focus, focusMatch, onSelect]);
 
-  const selectedWiki =
-    selectedId?.startsWith("wiki:") && wikiZone
+  const selectedWiki = !selectedId?.startsWith("wiki:")
+    ? undefined
+    : wikiZone
       ? wiki.places.find((w) => `wiki:${w.pageId}` === selectedId)
-      : undefined;
+      : focus && selectedId === focusId
+        ? focus.place
+        : undefined;
   const selected =
     selectedId && !selectedId.startsWith("wiki:")
       ? pois.find((p) => osmPoiKey(p.osmType, p.osmId) === selectedId)
@@ -152,14 +195,13 @@ export const useOsmLayer: ExploreLayer = ({
   if (active && selectedWiki) {
     sheet = (
       <WikiHighlightSheet
+        key={selectedWiki.pageId}
         place={selectedWiki}
+        osmChecked={!wikiZone}
+        saved={wikiSaved[selectedWiki.pageId] ?? null}
+        onAdded={(p) => setWikiSaved((m) => ({ ...m, [selectedWiki.pageId]: p }))}
         onZoomIn={() => {
-          setFocus({
-            lat: selectedWiki.lat,
-            lng: selectedWiki.lng,
-            title: selectedWiki.title,
-            at: Date.now(),
-          });
+          setFocus({ place: selectedWiki, at: Date.now() });
           requestFit?.([
             selectedWiki.lng - 0.001,
             selectedWiki.lat - 0.001,
@@ -196,7 +238,7 @@ export const useOsmLayer: ExploreLayer = ({
         wiki.truncated ? " Se muestra el centro de la vista." : ""
       }`;
     else if (focusActive && focus && tile && !focusMatch)
-      message = `No encontramos «${wikiLabel(focus.title)}» en OpenStreetMap; toca un marcador cercano.`;
+      message = `«${wikiLabel(focus.place.title)}» no está en OpenStreetMap. Puedes agregarlo desde su ficha de Wikipedia.`;
     else if (zoom === null || !basemapPois || basemapPois.zoom < BASEMAP_QUERY_MIN_ZOOM)
       message = "Buscando lugares…";
     else if (!basemapPois.available && pois.length === 0)
