@@ -3,7 +3,13 @@
 import { z } from "zod";
 import { requireUser } from "@/server/auth";
 import { listPlaces } from "@/server/places";
-import { getPlaceDetail, pickGuide, type GuideAudioInfo } from "@/server/guides";
+import type { PlaceRequestState } from "@/lib/content-requests";
+import {
+  getPlaceDetail,
+  pickGuide,
+  placeRequestStateFromDetail,
+  type GuideAudioInfo,
+} from "@/server/guides";
 
 export type GuidedPlaceMarker = {
   id: string;
@@ -31,6 +37,7 @@ export type GuideSheetData = {
     scriptShort: string | null;
     audios: GuideAudioInfo[];
   } | null;
+  requests: PlaceRequestState;
 };
 
 export async function listGuidedPlacesAction(): Promise<GuidedPlaceMarker[]> {
@@ -72,5 +79,6 @@ export async function getGuideSheetAction(placeId: unknown): Promise<GuideSheetD
           audios: g.audios,
         }
       : null,
+    requests: placeRequestStateFromDetail(d),
   };
 }

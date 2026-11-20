@@ -10,10 +10,19 @@ import {
   Map as MapLibreMap,
   NavigationControl,
   type FilterSpecification,
+  type ExpressionSpecification,
   type GeoJSONSource,
+  type MapGeoJSONFeature,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { cn } from "@/lib/utils";
+import {
+  CLUSTER_RADIUS_EXPR,
+  HIT_QUERY_HALF_PX,
+  clusterRadiusPx,
+  pickNearestHit,
+  type HitCandidate,
+} from "@/lib/map-hit";
 import {
   boundsOf,
   markersToFeatureCollection,
@@ -173,7 +182,7 @@ function addClusterLayers(map: MapLibreMap, srcId: string) {
     paint: {
       "circle-color": "#7C3AED",
       "circle-opacity": 0.85,
-      "circle-radius": ["step", ["get", "point_count"], 14, 10, 18, 50, 22],
+      "circle-radius": CLUSTER_RADIUS_EXPR as ExpressionSpecification,
       "circle-stroke-color": "#FFFFFF",
       "circle-stroke-width": 2,
     },
@@ -242,6 +251,7 @@ export function RumboMap({
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
+      clickTolerance: 6,
     });
     instance.touchZoomRotate.disableRotation();
     instance.addControl(
@@ -334,19 +344,48 @@ export function RumboMap({
       emitViewSoon();
     });
     instance.on("moveend", emitViewSoon);
+    type Hit = { feature: MapGeoJSONFeature; isCluster: boolean };
+    const hitAt = (point: { x: number; y: number }): Hit | null => {
+      const clusterIds = [...clusterLayerToSourceRef.current.keys()];
+      const all = [...circleLayerIdsRef.current, ...clusterIds];
+      if (!all.length) return null;
+      const h = HIT_QUERY_HALF_PX;
+      const features = instance.queryRenderedFeatures(
+        [
+          [point.x - h, point.y - h],
+          [point.x + h, point.y + h],
+        ],
+        { layers: all },
+      );
+      const markers: HitCandidate<Hit>[] = [];
+      const clusters: HitCandidate<Hit>[] = [];
+      for (const f of features) {
+        if (f.geometry.type !== "Point") continue;
+        const [lng, lat] = f.geometry.coordinates;
+        const p = instance.project([lng, lat]);
+        const isCluster = clusterLayerToSourceRef.current.has(f.layer.id);
+        const radius = isCluster
+          ? clusterRadiusPx(Number(f.properties.point_count))
+          : Number(f.properties.radius) || 7;
+        (isCluster ? clusters : markers).push({
+          x: p.x,
+          y: p.y,
+          radius,
+          item: { feature: f, isCluster },
+        });
+      }
+      return pickNearestHit(point, [...markers, ...clusters]);
+    };
     instance.on("click", (e) => {
-      const ids = [...circleLayerIdsRef.current];
-      if (!ids.length) return;
-      const f = instance.queryRenderedFeatures(e.point, { layers: ids })[0];
-      if (f) {
-        markerClicked(f.layer.id, String(f.properties.id));
+      const hit = hitAt(e.point);
+      if (!hit) return;
+      const c = hit.feature;
+      if (!hit.isCluster) {
+        markerClicked(c.layer.id, String(c.properties.id));
         return;
       }
-      const clusterIds = [...clusterLayerToSourceRef.current.keys()];
-      if (!clusterIds.length) return;
-      const c = instance.queryRenderedFeatures(e.point, { layers: clusterIds })[0];
-      const clusterId = c?.properties?.cluster_id;
-      const srcId = c ? clusterLayerToSourceRef.current.get(c.layer.id) : undefined;
+      const clusterId = c.properties?.cluster_id;
+      const srcId = clusterLayerToSourceRef.current.get(c.layer.id);
       if (typeof clusterId !== "number" || !srcId || c.geometry.type !== "Point") return;
       const [lng, lat] = c.geometry.coordinates;
       void (instance.getSource(srcId) as GeoJSONSource | undefined)
@@ -354,15 +393,21 @@ export function RumboMap({
         .then((z) => instance.easeTo({ center: [lng, lat], zoom: Math.min(z, 18) }))
         .catch(() => {});
     });
+    let hoverFrame = 0;
+    let hoverPoint: { x: number; y: number } | null = null;
     instance.on("mousemove", (e) => {
-      const ids = [...circleLayerIdsRef.current];
-      const all = [...ids, ...clusterLayerToSourceRef.current.keys()];
-      const hit = all.length > 0 && instance.queryRenderedFeatures(e.point, { layers: all }).length > 0;
-      instance.getCanvas().style.cursor = hit ? "pointer" : "";
+      hoverPoint = e.point;
+      if (hoverFrame) return;
+      hoverFrame = requestAnimationFrame(() => {
+        hoverFrame = 0;
+        if (!hoverPoint) return;
+        instance.getCanvas().style.cursor = hitAt(hoverPoint) ? "pointer" : "";
+      });
     });
 
     return () => {
       clearTimeout(timer);
+      if (hoverFrame) cancelAnimationFrame(hoverFrame);
       instance.remove();
       addedLayersRef.current = new Set();
       circleLayerIdsRef.current = [];

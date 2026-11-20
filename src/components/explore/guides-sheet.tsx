@@ -11,6 +11,7 @@ import { AddToTripButton } from "@/components/places/add-to-trip-button";
 import { DirectionsLink } from "@/components/places/directions-link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { formatAudioMinutes, guideTrack } from "@/lib/guide-track";
+import { MapPlaceRequests } from "./map-place-requests";
 
 export function GuidesSheet({ place }: { place: GuidedPlaceMarker }) {
   const [data, setData] = useState<GuideSheetData | null | undefined>(undefined);
@@ -82,6 +83,7 @@ export function GuidesSheet({ place }: { place: GuidedPlaceMarker }) {
             <AddToTripButton placeId={place.id} name={place.name} />
             <DirectionsLink lat={place.lat} lng={place.lng} />
           </div>
+          <MapPlaceRequests state={data.requests} />
         </>
       ) : null}
     </div>

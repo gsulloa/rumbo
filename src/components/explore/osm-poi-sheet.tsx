@@ -1,7 +1,16 @@
 "use client";
 
-import { useTransition } from "react";
-import { BookOpen, Check, Globe, Map as MapIcon, Navigation, Plus } from "lucide-react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import {
+  BookOpen,
+  Check,
+  FileText,
+  Globe,
+  Map as MapIcon,
+  Navigation,
+  Plus,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { addOsmPlaceToLibrary } from "@/app/actions/osm-places";
@@ -15,6 +24,7 @@ import {
 } from "@/lib/overpass";
 import type { OsmPlaceMatch } from "@/server/places";
 import { OsmAttribution } from "./osm-attribution";
+import { PlaceRequestsLoader, requestGuideAfterSave } from "./map-place-requests";
 import { useTripDraft } from "./use-trip-draft";
 
 const linkClass = buttonVariants({ variant: "outline", size: "sm" });
@@ -28,8 +38,10 @@ export function OsmPoiSheet({
   match: OsmPlaceMatch | null;
   onAdded: (place: OsmPlaceMatch) => void;
 }) {
+  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { addItem, hasItem } = useTripDraft();
+  const [requestedId, setRequestedId] = useState<string | null>(null);
   const wiki = wikipediaUrl(poi.tags.wikipedia);
   const site = safeHttpUrl(poi.tags.website);
   const directions = preferredDirectionsUrl(
@@ -37,17 +49,34 @@ export function OsmPoiSheet({
     { lat: poi.lat, lng: poi.lng },
   );
 
+  const saveInput = {
+    osmType: poi.osmType,
+    osmId: poi.osmId,
+    name: poi.name,
+    lat: poi.lat,
+    lng: poi.lng,
+    category: poi.category,
+    tags: poi.tags,
+  };
+
+  function saveAndRequest() {
+    startTransition(async () => {
+      const r = await addOsmPlaceToLibrary(saveInput);
+      if (!r.ok) {
+        toast.error(r.error);
+        return;
+      }
+      const requested = await requestGuideAfterSave(r.place.id, () =>
+        router.push("/solicitudes"),
+      );
+      if (requested) setRequestedId(r.place.id);
+      onAdded(r.place);
+    });
+  }
+
   function add() {
     startTransition(async () => {
-      const r = await addOsmPlaceToLibrary({
-        osmType: poi.osmType,
-        osmId: poi.osmId,
-        name: poi.name,
-        lat: poi.lat,
-        lng: poi.lng,
-        category: poi.category,
-        tags: poi.tags,
-      });
+      const r = await addOsmPlaceToLibrary(saveInput);
       if (r.ok) {
         onAdded(r.place);
         toast.success(r.created ? "Agregado a tu biblioteca" : "Ya estaba en tu biblioteca");
@@ -94,24 +123,36 @@ export function OsmPoiSheet({
         </a>
       </div>
       {match ? (
-        <Button
-          disabled={inTrip}
-          onClick={() => addItem({ kind: "place", id: match.id, name: match.name })}
-        >
-          {inTrip ? (
-            <>
-              <Check /> En el viaje
-            </>
-          ) : (
-            <>
-              <Plus /> Agregar al viaje
-            </>
-          )}
-        </Button>
+        <>
+          <Button
+            disabled={inTrip}
+            onClick={() => addItem({ kind: "place", id: match.id, name: match.name })}
+          >
+            {inTrip ? (
+              <>
+                <Check /> En el viaje
+              </>
+            ) : (
+              <>
+                <Plus /> Agregar al viaje
+              </>
+            )}
+          </Button>
+          <PlaceRequestsLoader
+            key={match.id}
+            placeId={match.id}
+            guideJustRequested={requestedId === match.id}
+          />
+        </>
       ) : (
-        <Button disabled={pending} onClick={add}>
-          <Plus /> {pending ? "Agregando…" : "Agregar a la biblioteca"}
-        </Button>
+        <>
+          <Button disabled={pending} onClick={add}>
+            <Plus /> {pending ? "Agregando…" : "Agregar a la biblioteca"}
+          </Button>
+          <Button variant="outline" disabled={pending} onClick={saveAndRequest}>
+            <FileText /> Guardar y solicitar guía
+          </Button>
+        </>
       )}
       <OsmAttribution className="mt-1" />
     </div>

@@ -8,18 +8,23 @@ import { toast } from "sonner";
 import { requestContentAction } from "@/app/actions/content-requests";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { REQUEST_STATUS_LABEL, type RequestStatus } from "@/lib/content-requests";
 
-type Props =
-  | { kind: "guide"; placeId: string; open: boolean; label: string; withNote: true }
-  | { kind: "stops"; placeId: string; open: boolean; label: string; withNote: true }
-  | {
-      kind: "audio";
-      placeId: string;
-      guideId: string;
-      open: boolean;
-      label: string;
-      withNote?: false;
-    };
+type Common = { status?: RequestStatus; onCreated?: () => void };
+
+type Props = Common &
+  (
+    | { kind: "guide"; placeId: string; open: boolean; label: string; withNote: true }
+    | { kind: "stops"; placeId: string; open: boolean; label: string; withNote: true }
+    | {
+        kind: "audio";
+        placeId: string;
+        guideId: string;
+        open: boolean;
+        label: string;
+        withNote?: false;
+      }
+  );
 
 const OPEN_LABEL = {
   guide: "Guía solicitada",
@@ -32,7 +37,7 @@ export function RequestContentButton(props: Props) {
   const [pending, startTransition] = useTransition();
   const [formOpen, setFormOpen] = useState(false);
   const [note, setNote] = useState("");
-  const { kind, placeId, open, label } = props;
+  const { kind, placeId, open, label, status } = props;
 
   function submit() {
     startTransition(async () => {
@@ -54,6 +59,7 @@ export function RequestContentButton(props: Props) {
           action: { label: "Ver", onClick: () => router.push("/solicitudes") },
         });
       }
+      props.onCreated?.();
     });
   }
 
@@ -62,7 +68,7 @@ export function RequestContentButton(props: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" size="sm" disabled>
           <Check />
-          {OPEN_LABEL[kind]}
+          {status ? `${OPEN_LABEL[kind]} · ${REQUEST_STATUS_LABEL[status]}` : OPEN_LABEL[kind]}
         </Button>
         <Link href="/solicitudes" className="text-sm underline underline-offset-4">
           Ver solicitudes

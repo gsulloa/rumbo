@@ -71,3 +71,48 @@ export function decodeRequestCursor(raw: unknown): { createdAt: string; id: stri
   if (Number.isNaN(new Date(ts.data).getTime())) return null;
   return { createdAt: ts.data, id: id.data };
 }
+
+export type PlaceRequestState = {
+  placeId: string;
+  /** Guía general (stopPosition null) o null. */
+  guideId: string | null;
+  /** true si hay guía general sin audio `long` al día. */
+  needsAudio: boolean;
+  hasStops: boolean;
+  openRequests: OpenRequest[];
+};
+export type RequestOption =
+  | { kind: "guide" | "stops"; label: string; open: OpenRequest | null }
+  | { kind: "audio"; guideId: string; label: string; open: OpenRequest | null };
+
+/** Solicitudes que se ofrecen desde la hoja del mapa (mismas reglas que la ficha, sin audio por punto). */
+export function mapRequestOptions(s: PlaceRequestState): RequestOption[] {
+  if (s.guideId === null) {
+    if (s.hasStops) return [];
+    return [
+      { kind: "guide", label: "Solicitar guía", open: openRequestFor(s.openRequests, "guide") },
+    ];
+  }
+  const out: RequestOption[] = [];
+  if (s.needsAudio) {
+    out.push({
+      kind: "audio",
+      guideId: s.guideId,
+      label: "Solicitar audio",
+      open: openRequestFor(s.openRequests, "audio", s.guideId),
+    });
+  }
+  out.push({
+    kind: "guide",
+    label: "Solicitar ampliar la guía",
+    open: openRequestFor(s.openRequests, "guide"),
+  });
+  if (!s.hasStops) {
+    out.push({
+      kind: "stops",
+      label: "Solicitar puntos internos",
+      open: openRequestFor(s.openRequests, "stops"),
+    });
+  }
+  return out;
+}
