@@ -205,6 +205,20 @@ function planGuides(
       }
       continue;
     }
+    const targetPlaceId = placeStep?.existingId ?? null;
+    const moveClash = targetPlaceId
+      ? db.guides.find(
+          (x) => x.id !== existing.id && x.placeId === targetPlaceId && x.language === g.language,
+        )
+      : undefined;
+    if (moveClash) {
+      steps.push({
+        ...base,
+        action: "invalid",
+        error: `el lugar ya tiene una guía '${g.language}': '${moveClash.slug}'`,
+      });
+      continue;
+    }
     if (values.contentVersion < existing.contentVersion) {
       const note = `contentVersion ${values.contentVersion} < ${existing.contentVersion} en la DB`;
       if (opts.force) {

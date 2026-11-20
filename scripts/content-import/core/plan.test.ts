@@ -109,6 +109,19 @@ describe("buildPlan", () => {
     assert.deepEqual(step.changed.sort(), ["body", "contentHash"]);
   });
 
+  it("guía existente movida a un lugar con guía en ese idioma: invalid", () => {
+    const db = snapshotOf(seed);
+    const [a, b] = seed.guides;
+    const guides = seed.guides.map((g) => (g.slug === a.slug ? { ...g, placeSlug: b.placeSlug } : g));
+    const plan = buildPlan(clone(seed, { guides }), db, OPTS);
+    const step = plan.guides.find((s) => s.slug === a.slug)!;
+    assert.equal(step.action, "invalid");
+    assert.match(step.error!, new RegExp(b.slug));
+    assert.equal(plan.blocking, true);
+    // la guía que ya ocupaba el lugar no cambia
+    assert.equal(plan.guides.find((s) => s.slug === b.slug)!.action, "unchanged");
+  });
+
   it("audio: reuse, upload, missing y skipAudio", () => {
     const db = snapshotOf(seed);
     const guide = seed.guides[0];
