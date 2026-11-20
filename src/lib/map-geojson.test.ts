@@ -7,6 +7,7 @@ import {
   pointFeatureCollection,
   routeLineFeatureCollection,
   routeStopsFeatureCollection,
+  splitClusterMarkers,
 } from "./map-geojson.ts";
 
 test("markersToFeatureCollection: coordinates es [lng, lat]", () => {
@@ -66,4 +67,24 @@ test("markerPaint: color de capa sólo en pending y external", () => {
   assert.equal(markerPaint("external", { color: "#000000" }).color, "#000000");
   assert.equal(markerPaint("pending", { color: "#000000" }).color, "#000000");
   assert.notEqual(markerPaint("visited", { color: "#000000" }).color, "#000000");
+});
+
+test("splitClusterMarkers: sólo los external normales se agrupan", () => {
+  const m = (id: string, state: "external" | "pending" | "selected", prominent?: boolean) => ({
+    id,
+    lat: 0,
+    lng: 0,
+    label: id,
+    state,
+    prominent,
+  });
+  const { clustered, top } = splitClusterMarkers([
+    m("a", "external"),
+    m("b", "external", true),
+    m("c", "pending"),
+    m("d", "selected"),
+    m("e", "external"),
+  ]);
+  assert.deepEqual(clustered.map((x) => x.id), ["a", "e"]);
+  assert.deepEqual(top.map((x) => x.id), ["b", "c", "d"]);
 });

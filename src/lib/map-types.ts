@@ -9,6 +9,8 @@ export type MapMarker = {
   lng: number;
   label: string;
   state: MarkerState;
+  /** En capas con cluster: nunca se agrupa y su etiqueta se ve a cualquier zoom. */
+  prominent?: boolean;
 };
 /** `color` reemplaza el color de los estados "pending" y "external" de esa capa. */
 export type MapLayerStyle = { color?: string };
@@ -16,7 +18,13 @@ export type MapLayerStyle = { color?: string };
  * Importante: `layers`, `route` y `markers` deben ser referencias estables
  * (`useMemo`): cada referencia nueva vuelve a hacer `setData` en el mapa.
  */
-export type MapLayer = { id: string; markers: MapMarker[]; style?: MapLayerStyle };
+export type MapLayer = {
+  id: string;
+  markers: MapMarker[];
+  style?: MapLayerStyle;
+  /** Agrupa los marcadores "external" no destacados. Constante para un mismo id. */
+  cluster?: boolean;
+};
 export type FitTo = "markers" | "route" | { bbox: Bbox };
 /** Feature de un vector tile del mapa base, ya plano (sin tipos de maplibre). */
 export type BasemapFeature = {

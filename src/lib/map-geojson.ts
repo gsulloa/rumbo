@@ -63,6 +63,20 @@ export function markersToFeatureCollection(
   };
 }
 
+/** `top`: destacados y no "external" (nunca se agrupan); `clustered`: el resto, en el mismo orden. */
+export function splitClusterMarkers(markers: MapMarker[]): {
+  clustered: MapMarker[];
+  top: MapMarker[];
+} {
+  const clustered: MapMarker[] = [];
+  const top: MapMarker[] = [];
+  for (const m of markers) {
+    if (m.prominent === true || m.state !== "external") top.push(m);
+    else clustered.push(m);
+  }
+  return { clustered, top };
+}
+
 export function routeLineFeatureCollection(
   route: LatLng[],
 ): FeatureCollection<LineFeature<Record<string, never>>> {

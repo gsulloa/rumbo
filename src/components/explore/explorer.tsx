@@ -9,6 +9,7 @@ import { LazyRumboMap } from "@/components/map/lazy-rumbo-map";
 import {
   DEFAULT_MAP_CENTER,
   type BasemapPoiSnapshot,
+  type Bbox,
   type FitTo,
   type MapLayer,
   type MapView,
@@ -46,6 +47,11 @@ export function Explorer() {
     [],
   );
 
+  const requestFit = useCallback(
+    (bbox: Bbox) => setFit((f) => ({ fitTo: { bbox }, key: f.key + 1 })),
+    [],
+  );
+
   const guides = useGuidesLayer({
     view,
     active: mode === "guias",
@@ -58,13 +64,14 @@ export function Explorer() {
     selectedId: selection?.layerId === "osm" ? selection.id : null,
     onSelect: onSelectOsm,
     basemapPois,
+    requestFit,
   });
 
   const activeId: LayerKey = mode === "guias" ? "guides" : "osm";
   const active = mode === "guias" ? guides : osm;
   const activeMarkers = active.markers;
   const layers = useMemo<MapLayer[]>(
-    () => [{ id: activeId, markers: activeMarkers }],
+    () => [{ id: activeId, markers: activeMarkers, cluster: activeId === "osm" }],
     [activeId, activeMarkers],
   );
 
@@ -81,7 +88,7 @@ export function Explorer() {
   }
 
   function onDestination(d: ExploreDestination) {
-    setFit((f) => ({ fitTo: { bbox: d.bbox }, key: f.key + 1 }));
+    requestFit(d.bbox);
     setDestination(d);
   }
 
