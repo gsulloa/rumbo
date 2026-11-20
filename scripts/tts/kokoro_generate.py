@@ -4,13 +4,15 @@
 # ///
 """Genera los audios de las audioguías con Kokoro-82M (local, offline).
 
-Lee content/places/<slug>/guide.es.json y escribe
-content/places/<slug>/audio-long.mp3 y audio-short.mp3 (mono, 24 kHz, 64 kbps),
-que luego sube `pnpm content-import`. Los MP3 no se commitean.
+Lee content/places/<slug>/guide.es.json y los puntos internos
+content/places/<slug>/stops/<punto>/guide.es.json (#53) y escribe audio-long.mp3 y audio-short.mp3
+(mono, 24 kHz, 64 kbps) junto a cada guía (los puntos solo tienen guion largo), que luego sube
+`pnpm content-import`. Los MP3 no se commitean.
 
 Uso (desde la raíz del repo):
     pnpm tts:kokoro
     pnpm tts:kokoro --only torres-de-quart --force
+    pnpm tts:kokoro --only lonja-de-la-seda      # la guía general y sus 5 puntos internos
     pnpm tts:kokoro --voice em_alex --variant short --out-dir /tmp/rumbo-tts-samples/em_alex
 """
 
@@ -77,16 +79,32 @@ VARIANTS = ("long", "short")
 
 
 def find_guides(content_dir: Path, only: str | None) -> list[tuple[str, Path]]:
-    """Devuelve (placeSlug, ruta_guide) ordenados. `only` acepta el lugar o su guía (-es)."""
+    """Devuelve (etiqueta, ruta_guide) ordenados: la guía general de cada lugar y sus puntos internos.
+
+    La etiqueta es el lugar o "<lugar>/<punto>". `only` acepta un lugar (su guía general y todos sus
+    puntos), la guía general (-es) o el slug de un punto interno (<lugar>-<punto>-es).
+    """
     places = content_dir / "places"
-    if only:
-        slug = only[:-3] if only.endswith("-es") else only
-        guide = places / slug / "guide.es.json"
-        if not guide.is_file():
-            raise FileNotFoundError(f"no existe {guide}")
-        return [(slug, guide)]
-    found = [(g.parent.name, g) for g in sorted(places.glob("*/guide.es.json"))]
-    return sorted(found)
+    found: list[tuple[str, Path]] = []
+    for g in places.glob("*/guide.es.json"):
+        found.append((g.parent.name, g))
+    for g in places.glob("*/stops/*/guide.es.json"):
+        found.append((f"{g.parent.parent.parent.name}/{g.parent.name}", g))
+    found.sort()
+    if not only:
+        return found
+    base = only[:-3] if only.endswith("-es") else only
+    selected: list[tuple[str, Path]] = []
+    for label, path in found:
+        place = label.split("/")[0]
+        slug = json.loads(path.read_text("utf-8")).get("slug")
+        if place == only or slug == only or label.replace("/", "-") == base or (
+            "/" not in label and place == base
+        ):
+            selected.append((label, path))
+    if not selected:
+        raise FileNotFoundError(f"no existe la guía o el lugar {only}")
+    return selected
 
 
 def prepare_text(text: str) -> str:
@@ -187,7 +205,7 @@ def fmt_mb(n_bytes: float) -> str:
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Genera audios de audioguías con Kokoro-82M.")
     ap.add_argument("--dir", default="content", help="Carpeta de contenido (por defecto: content)")
-    ap.add_argument("--only", help="Un lugar (torres-de-quart) o su guía (torres-de-quart-es)")
+    ap.add_argument("--only", help="Un lugar (torres-de-quart; con sus puntos internos), su guía (torres-de-quart-es) o un punto (lonja-de-la-seda-torre-y-capilla-es)")
     ap.add_argument("--variant", choices=["long", "short", "all"], default="all",
                     help="Qué guiones generar (por defecto: all)")
     ap.add_argument("--voice", default="ef_dora", help="Voz de Kokoro (por defecto: ef_dora)")
@@ -234,7 +252,7 @@ def main() -> int:
         guide = json.loads(guide_path.read_text("utf-8"))
         script = guide.get("script", {})
         declared = guide.get("audio") or {}
-        target_dir = (out_root / place_slug) if out_root else (content_dir / "places" / place_slug)
+        target_dir = (out_root / place_slug) if out_root else guide_path.parent
         for variant in variants:
             if variant not in script:
                 rows.append((place_slug, variant, "sin guion", None, None, None))
