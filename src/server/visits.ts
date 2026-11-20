@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, exists, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { places, tripItems, trips, visits } from "@/db/schema";
@@ -49,8 +49,14 @@ function visitsQuery(db: Db, userId: string, tripId?: string) {
         ? and(eq(visits.userId, userId), eq(visits.tripId, tripId))
         : eq(visits.userId, userId),
     )
-    .orderBy(asc(visits.visitedAt), asc(visits.createdAt), asc(visits.id))
+    // desc + limit: se quedan las más recientes; los consumidores revierten a orden cronológico.
+    .orderBy(desc(visits.visitedAt), desc(visits.createdAt), desc(visits.id))
     .limit(MAX_VISITS);
+}
+
+/** `visitsQuery` devuelve de más nueva a más vieja; los consumidores esperan cronológico. */
+function chronological(rows: RunVisit[]): RunVisit[] {
+  return [...rows].reverse();
 }
 
 export async function listVisits(
@@ -58,7 +64,7 @@ export async function listVisits(
   opts: { tripId?: string } = {},
 ): Promise<RunVisit[]> {
   if (opts.tripId !== undefined && !isUuid(opts.tripId)) return [];
-  return visitsQuery(getDb(), userId, opts.tripId);
+  return chronological(await visitsQuery(getDb(), userId, opts.tripId));
 }
 
 async function loadTripContext(
@@ -92,7 +98,7 @@ async function loadTripContext(
   const graph = routeIds.length > 0 ? await getRouteGraph(userId, routeIds) : { routes: [] };
   return {
     stopIds: tripStopIds(items, graph.routes),
-    visits: visitRows,
+    visits: chronological(visitRows),
     currentPlaceId: trip.currentPlaceId,
   };
 }
@@ -137,22 +143,66 @@ async function recordVisit(
   const visit: RunVisit = { id: crypto.randomUUID(), placeId, status, visitedAt: new Date(), notes };
   const after = [...ctx.visits, visit];
   const next = nextPendingPlaceId(withStatuses(ctx.stopIds, after), placeId) ?? placeId;
+  const already = db
+    .select({ one: sql`1` })
+    .from(visits)
+    .where(
+      and(
+        eq(visits.userId, userId),
+        eq(visits.tripId, tripId),
+        eq(visits.placeId, placeId),
+        status === "visited" ? eq(visits.status, "visited") : undefined,
+      ),
+    );
+  const inserted = db
+    .select({ one: sql`1` })
+    .from(visits)
+    .where(and(eq(visits.id, visit.id), eq(visits.userId, userId)));
   try {
-    await db.batch([
-      db.insert(visits).values({
-        id: visit.id,
-        userId,
-        placeId,
-        tripId,
-        status,
-        visitedAt: visit.visitedAt,
-        notes,
-      }),
+    // Idempotente sin restricción única: una parada admite varias filas (skip→visited, deshacer→marcar).
+    const [lockRows, insertedRows] = await db.batch([
+      // 1) Serializa escrituras concurrentes del mismo viaje (batch = transacción en neon-http).
+      db
+        .select({ id: trips.id })
+        .from(trips)
+        .where(and(eq(trips.id, tripId), eq(trips.userId, userId)))
+        .for("update"),
+      // 2) Inserta solo si el viaje es del usuario y la parada no está ya marcada.
+      db
+        .insert(visits)
+        .select(
+          db
+            .select({
+              id: sql`${visit.id}::uuid`.as("id"),
+              userId: sql`${userId}::uuid`.as("user_id"),
+              placeId: sql`${placeId}::uuid`.as("place_id"),
+              tripId: trips.id,
+              status: sql`${status}::visit_status`.as("status"),
+              visitedAt: sql`${visit.visitedAt.toISOString()}::timestamptz`.as("visited_at"),
+              notes: sql`${notes}::text`.as("notes"),
+              createdAt: sql`now()`.as("created_at"),
+              updatedAt: sql`now()`.as("updated_at"),
+            })
+            .from(trips)
+            .where(and(eq(trips.id, tripId), eq(trips.userId, userId), notExists(already))),
+        )
+        .returning({ id: visits.id }),
+      // 3) Mueve la parada actual solo si la visita de este request quedó insertada.
       db
         .update(trips)
         .set({ currentPlaceId: next })
-        .where(and(eq(trips.id, tripId), eq(trips.userId, userId))),
+        .where(and(eq(trips.id, tripId), eq(trips.userId, userId), exists(inserted))),
     ]);
+    if (lockRows.length === 0) return { ok: false, error: "El viaje no existe." };
+    if (insertedRows.length === 0) {
+      return {
+        ok: false,
+        error:
+          status === "visited"
+            ? "Ya marcaste esta parada como visitada."
+            : "Esta parada ya está marcada.",
+      };
+    }
   } catch (err) {
     console.error(err);
     return { ok: false, error: "No se pudo guardar la visita. Intenta de nuevo." };
