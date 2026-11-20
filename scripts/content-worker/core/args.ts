@@ -3,16 +3,15 @@ import { z } from "zod";
 import { slugSchema } from "../../../src/lib/content/common.ts";
 import { ImportError } from "../../content-import/core/errors.ts";
 
-type Base = { email: string };
 type Device = "cpu" | "mps";
 
 export type WorkerCommand =
-  | (Base & { name: "queue"; backfill: boolean; limit: number; count: "text" | "audio" | null })
-  | (Base & { name: "show"; place: string })
-  | (Base & { name: "stats" })
-  | (Base & { name: "claim" | "done"; id: string; commit: boolean })
-  | (Base & { name: "fail"; id: string; reason: string; commit: boolean })
-  | (Base & {
+  | ({ name: "queue"; backfill: boolean; limit: number; count: "text" | "audio" | null })
+  | ({ name: "show"; place: string })
+  | ({ name: "stats" })
+  | ({ name: "claim" | "done"; id: string; commit: boolean })
+  | ({ name: "fail"; id: string; reason: string; commit: boolean })
+  | ({
       name: "apply-guide";
       files: string[];
       request: string | null;
@@ -20,7 +19,7 @@ export type WorkerCommand =
       keep: boolean;
       commit: boolean;
     })
-  | (Base & {
+  | ({
       name: "audio";
       target: string | null;
       missing: boolean;
@@ -32,7 +31,7 @@ export type WorkerCommand =
       device: Device;
       commit: boolean;
     })
-  | (Base & { name: "run"; limit: number; voice: string; device: Device; commit: boolean });
+  | ({ name: "run"; limit: number; voice: string; device: Device; commit: boolean });
 
 export type ParsedWorkerCli = { kind: "help" } | { kind: "run"; cmd: WorkerCommand };
 
@@ -64,12 +63,13 @@ const ALLOWED: Record<Sub, string[]> = {
 export const HELP_TEXT = `Uso: pnpm content-worker <subcomando> [opciones]
 
 Procesa las solicitudes de contenido y los huecos (lugares sin guía, guías sin audio al día)
-directamente contra la base de datos. Todo lo que escribe es un dry-run salvo con --commit.
+del catálogo común y la cola global (solicitudes de todos los usuarios) directamente contra la base
+de datos. Todo lo que escribe es un dry-run salvo con --commit.
 
 Subcomandos:
   queue [--backfill] [--limit N] [--count text|audio]   Cola abierta en JSON (solo lectura)
   show <lugar>                                          Lugar, guías y solicitudes en JSON
-  stats                                                 Conteos de la biblioteca en JSON
+  stats                                                 Conteos del catálogo y de la cola en JSON
   claim <id> [--commit]                                 pending -> in_progress
   done <id> [--commit]                                  Marca la solicitud como done
   fail <id> --reason "<motivo>" [--commit]              Marca la solicitud como failed
@@ -82,7 +82,6 @@ Subcomandos:
                                                         Procesa las solicitudes de audio abiertas
 
 Opciones comunes:
-  --email <email>   Dueño de los datos (o RUMBO_OWNER_EMAIL)
   --commit          Escribe (DB y Blob); sin él es un dry-run
   -h, --help        Muestra esta ayuda
 
@@ -92,7 +91,6 @@ Códigos de salida:
   0  Correcto
   1  Contenido inválido, desactualizado (stale) o solicitud incompatible
   2  Uso o configuración incorrectos
-  3  No existe el usuario
   4  Error de escritura en la base de datos o en Blob
   5  Falló Kokoro
 `;
@@ -130,10 +128,10 @@ function parseDevice(raw: string | undefined): Device {
   return raw;
 }
 
-export function parseWorkerCli(
-  argv: string[],
-  env: Record<string, string | undefined>,
-): ParsedWorkerCli {
+export function parseWorkerCli(argv: string[]): ParsedWorkerCli {
+  if (argv.includes("--email") || argv.some((a) => a.startsWith("--email="))) {
+    usage("--email ya no existe: el worker trabaja sobre el catálogo común (ver docs/content-worker.md)");
+  }
   let parsed;
   try {
     parsed = parseArgs({
@@ -141,7 +139,6 @@ export function parseWorkerCli(
       strict: true,
       allowPositionals: true,
       options: {
-        email: { type: "string" },
         commit: { type: "boolean" },
         backfill: { type: "boolean" },
         limit: { type: "string" },
@@ -172,16 +169,12 @@ export function parseWorkerCli(
   const name = sub as Sub;
   const rest = positionals.slice(1);
 
-  const common = new Set(["email", "help"]);
+  const common = new Set(["help"]);
   for (const key of Object.keys(values)) {
     if (!common.has(key) && !ALLOWED[name].includes(key)) {
       usage(`La opción --${key} no corresponde al subcomando ${name}`);
     }
   }
-
-  const email = values.email ?? env.RUMBO_OWNER_EMAIL;
-  if (!email) usage("Falta --email <email> (o RUMBO_OWNER_EMAIL)");
-  if (!z.email().safeParse(email).success) usage(`El email '${email}' no es válido`);
 
   const commit = values.commit ?? false;
   const voice = values.voice ?? "ef_dora";
@@ -204,7 +197,6 @@ export function parseWorkerCli(
         kind: "run",
         cmd: {
           name,
-          email,
           backfill: values.backfill ?? false,
           limit: parseLimit(values.limit, 50),
           count,
@@ -213,21 +205,21 @@ export function parseWorkerCli(
     }
     case "show":
       expectPositionals(1, 1, "un <lugar> (slug)");
-      return { kind: "run", cmd: { name, email, place: parseSlug(rest[0], "El lugar") } };
+      return { kind: "run", cmd: { name, place: parseSlug(rest[0], "El lugar") } };
     case "stats":
       expectPositionals(0, 0, "ningún argumento posicional");
-      return { kind: "run", cmd: { name, email } };
+      return { kind: "run", cmd: { name } };
     case "claim":
     case "done":
       expectPositionals(1, 1, "un <id> de solicitud");
-      return { kind: "run", cmd: { name, email, id: parseUuid(rest[0], "El id"), commit } };
+      return { kind: "run", cmd: { name, id: parseUuid(rest[0], "El id"), commit } };
     case "fail": {
       expectPositionals(1, 1, "un <id> de solicitud");
       const reason = values.reason?.trim();
       if (!reason) usage("fail exige --reason \"<motivo>\" no vacío");
       return {
         kind: "run",
-        cmd: { name, email, id: parseUuid(rest[0], "El id"), reason: reason.slice(0, 2000), commit },
+        cmd: { name, id: parseUuid(rest[0], "El id"), reason: reason.slice(0, 2000), commit },
       };
     }
     case "apply-guide":
@@ -236,7 +228,6 @@ export function parseWorkerCli(
         kind: "run",
         cmd: {
           name,
-          email,
           files: rest,
           request: values.request === undefined ? null : parseUuid(values.request, "--request"),
           force: values.force ?? false,
@@ -261,7 +252,6 @@ export function parseWorkerCli(
         kind: "run",
         cmd: {
           name,
-          email,
           target,
           missing,
           request,
@@ -280,7 +270,6 @@ export function parseWorkerCli(
         kind: "run",
         cmd: {
           name,
-          email,
           limit: parseLimit(values.limit, 20),
           voice,
           device: parseDevice(values.device),

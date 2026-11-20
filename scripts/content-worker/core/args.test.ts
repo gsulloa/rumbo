@@ -4,33 +4,22 @@ import { ImportError } from "../../content-import/core/errors.ts";
 import { parseWorkerCli } from "./args.ts";
 
 const ID = "11111111-1111-4111-8111-111111111111";
-const ENV = { RUMBO_OWNER_EMAIL: "yo@example.com" };
 
-function usageError(argv: string[], env: Record<string, string | undefined> = ENV) {
+function usageError(argv: string[]) {
   assert.throws(
-    () => parseWorkerCli(argv, env),
+    () => parseWorkerCli(argv),
     (e: unknown) => e instanceof ImportError && e.code === "usage",
   );
 }
 
-function run(argv: string[], env: Record<string, string | undefined> = ENV) {
-  const r = parseWorkerCli(argv, env);
+function run(argv: string[]) {
+  const r = parseWorkerCli(argv);
   assert.equal(r.kind, "run");
   return (r as { kind: "run"; cmd: Record<string, unknown> }).cmd;
 }
 
 describe("parseWorkerCli", () => {
-  it("toma el email del entorno", () => {
-    assert.equal(run(["stats"]).email, "yo@example.com");
-  });
-
-  it("--email gana sobre el entorno", () => {
-    assert.equal(run(["stats", "--email", "otro@example.com"]).email, "otro@example.com");
-  });
-
-  it("falla sin email", () => usageError(["stats"], {}));
-
-  it("falla con un email inválido", () => usageError(["stats", "--email", "no-es-email"]));
+  it("rechaza --email", () => usageError(["stats", "--email", "a@b.cl"]));
 
   it("falla con un subcomando desconocido o ausente", () => {
     usageError(["nada"]);

@@ -1,11 +1,10 @@
-export type ImportErrorCode = "invalid" | "usage" | "config" | "user_not_found" | "write" | "tts";
+export type ImportErrorCode = "invalid" | "usage" | "config" | "write" | "tts";
 
 export const EXIT_CODES = {
   ok: 0,
   invalid: 1,
   usage: 2,
   config: 2,
-  user_not_found: 3,
   write: 4,
   tts: 5,
 } as const;

@@ -1,5 +1,6 @@
-// Todas las queries reciben `userId` resuelto desde --email/RUMBO_OWNER_EMAIL; nunca del contenido ni de una solicitud.
-import { and, asc, eq, inArray, isNull, notExists, or, sql } from "drizzle-orm";
+// El worker opera sobre el catálogo común y la cola global de solicitudes con la credencial de admin;
+// el usuario de una solicitud solo indica quién la pidió (no se usa para filtrar ni autorizar).
+import { and, asc, eq, inArray, isNull, notExists, or, sql, type SQL } from "drizzle-orm";
 import {
   type AudioVariant,
   contentRequests,
@@ -121,11 +122,9 @@ function toQueueRequest(r: RequestRow): QueueRequest & { guideId: string | null 
 /** Pendientes, más las `in_progress` colgadas (reclamadas hace más de 6 horas). */
 export async function listOpenRequests(
   db: ScriptDb,
-  userId: string,
   opts: { limit: number; kinds?: RequestKind[] },
 ): Promise<(QueueRequest & { guideId: string | null })[]> {
-  const conditions = [
-    eq(contentRequests.userId, userId),
+  const conditions: (SQL | undefined)[] = [
     or(
       eq(contentRequests.status, "pending"),
       and(eq(contentRequests.status, "in_progress"), sql`${contentRequests.claimedAt} < ${staleBefore()}`),
@@ -137,8 +136,8 @@ export async function listOpenRequests(
   const rows = await db
     .select(requestSelect)
     .from(contentRequests)
-    .innerJoin(places, and(eq(places.id, contentRequests.placeId), eq(places.userId, userId)))
-    .leftJoin(guides, and(eq(guides.id, contentRequests.guideId), eq(guides.userId, userId)))
+    .innerJoin(places, eq(places.id, contentRequests.placeId))
+    .leftJoin(guides, eq(guides.id, contentRequests.guideId))
     .where(and(...conditions))
     .orderBy(asc(contentRequests.createdAt), asc(contentRequests.id))
     .limit(opts.limit);
@@ -148,7 +147,6 @@ export async function listOpenRequests(
 /** Lugares `curated`/`wikipedia` sin guía general y sin solicitud `guide` abierta. */
 export async function listPlacesWithoutGuide(
   db: ScriptDb,
-  userId: string,
   opts: { limit: number },
 ): Promise<QueuePlace[]> {
   const rows = await db
@@ -156,18 +154,13 @@ export async function listPlacesWithoutGuide(
     .from(places)
     .where(
       and(
-        eq(places.userId, userId),
         inArray(places.origin, ["curated", "wikipedia"]),
         notExists(
           db
             .select({ one: sql`1` })
             .from(guides)
             .where(
-              and(
-                eq(guides.placeId, places.id),
-                eq(guides.userId, userId),
-                isNull(guides.stopPosition),
-              ),
+              and(eq(guides.placeId, places.id), isNull(guides.stopPosition)),
             ),
         ),
         notExists(
@@ -177,7 +170,6 @@ export async function listPlacesWithoutGuide(
             .where(
               and(
                 eq(contentRequests.placeId, places.id),
-                eq(contentRequests.userId, userId),
                 eq(contentRequests.kind, "guide"),
                 inArray(contentRequests.status, ["pending", "in_progress"]),
               ),
@@ -217,7 +209,6 @@ function variantNeedsAudio(db: ScriptDb, variant: "long" | "short") {
 
 export async function listGuideAudioRows(
   db: ScriptDb,
-  userId: string,
   filter: {
     guideIds?: string[];
     guideSlug?: string;
@@ -228,7 +219,7 @@ export async function listGuideAudioRows(
   },
 ): Promise<GuideAudioRow[]> {
   if (filter.guideIds && filter.guideIds.length === 0) return [];
-  const conditions = [eq(guides.userId, userId), eq(places.userId, userId)];
+  const conditions: SQL[] = [];
   if (filter.needingAudio) {
     conditions.push(or(variantNeedsAudio(db, "long"), variantNeedsAudio(db, "short"))!);
   }
@@ -265,14 +256,10 @@ export async function listGuideAudioRows(
       url: guideAudios.url,
     })
     .from(guideAudios)
-    .innerJoin(guides, eq(guides.id, guideAudios.guideId))
     .where(
-      and(
-        eq(guides.userId, userId),
-        inArray(
-          guideAudios.guideId,
-          guideRows.map((g) => g.guideId),
-        ),
+      inArray(
+        guideAudios.guideId,
+        guideRows.map((g) => g.guideId),
       ),
     );
   const byGuide = new Map<string, GuideAudioRow["audios"]>();
@@ -301,7 +288,6 @@ export type GuideNeedingAudio = {
 /** Resumen ligero (sin guiones) de las guías con audio pendiente; el filtro corre en SQL. */
 export async function listGuidesNeedingAudio(
   db: ScriptDb,
-  userId: string,
   opts: { limit?: number } = {},
 ): Promise<GuideNeedingAudio[]> {
   const longNeeds = variantNeedsAudio(db, "long");
@@ -318,7 +304,7 @@ export async function listGuidesNeedingAudio(
     })
     .from(guides)
     .innerJoin(places, eq(places.id, guides.placeId))
-    .where(and(eq(guides.userId, userId), eq(places.userId, userId), or(longNeeds, shortNeeds)))
+    .where(or(longNeeds, shortNeeds))
     .orderBy(asc(places.slug), sql`${guides.stopPosition} asc nulls first`, asc(guides.slug))
     .limit(opts.limit ?? 100000);
   return rows.map((r) => ({
@@ -334,18 +320,12 @@ export async function listGuidesNeedingAudio(
   }));
 }
 
-export async function countGuidesNeedingAudio(db: ScriptDb, userId: string): Promise<number> {
+export async function countGuidesNeedingAudio(db: ScriptDb): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(guides)
     .innerJoin(places, eq(places.id, guides.placeId))
-    .where(
-      and(
-        eq(guides.userId, userId),
-        eq(places.userId, userId),
-        or(variantNeedsAudio(db, "long"), variantNeedsAudio(db, "short")),
-      ),
-    );
+    .where(or(variantNeedsAudio(db, "long"), variantNeedsAudio(db, "short")));
   return row.n;
 }
 
@@ -390,22 +370,17 @@ export type ShowPlace = {
 
 export async function getPlaceForShow(
   db: ScriptDb,
-  userId: string,
   placeSlug: string,
 ): Promise<ShowPlace | null> {
   const place = await db.query.places.findFirst({
-    where: and(eq(places.userId, userId), eq(places.slug, placeSlug)),
+    where: eq(places.slug, placeSlug),
     with: {
       guides: {
-        where: eq(guides.userId, userId),
         orderBy: [sql`${guides.stopPosition} asc nulls first`, asc(guides.slug)],
         with: { audios: true },
       },
       contentRequests: {
-        where: and(
-          eq(contentRequests.userId, userId),
-          inArray(contentRequests.status, ["pending", "in_progress"]),
-        ),
+        where: inArray(contentRequests.status, ["pending", "in_progress"]),
         orderBy: [asc(contentRequests.createdAt)],
       },
     },
@@ -474,7 +449,7 @@ export type WorkerStats = {
   requests: Record<RequestStatus, number>;
 };
 
-export async function loadStats(db: ScriptDb, userId: string): Promise<WorkerStats> {
+export async function loadStats(db: ScriptDb): Promise<WorkerStats> {
   const [p] = await db
     .select({
       total: sql<number>`count(*)::int`,
@@ -482,32 +457,27 @@ export async function loadStats(db: ScriptDb, userId: string): Promise<WorkerSta
       osm: sql<number>`(count(*) filter (where ${places.origin} = 'osm'))::int`,
       wikipedia: sql<number>`(count(*) filter (where ${places.origin} = 'wikipedia'))::int`,
     })
-    .from(places)
-    .where(eq(places.userId, userId));
+    .from(places);
   const [g] = await db
     .select({
       overview: sql<number>`(count(*) filter (where ${guides.stopPosition} is null))::int`,
       stops: sql<number>`(count(*) filter (where ${guides.stopPosition} is not null))::int`,
     })
-    .from(guides)
-    .where(eq(guides.userId, userId));
+    .from(guides);
   const [a] = await db
     .select({
       total: sql<number>`count(*)::int`,
       long: sql<number>`(count(*) filter (where ${guideAudios.variant} = 'long'))::int`,
       short: sql<number>`(count(*) filter (where ${guideAudios.variant} = 'short'))::int`,
     })
-    .from(guideAudios)
-    .innerJoin(guides, eq(guides.id, guideAudios.guideId))
-    .where(eq(guides.userId, userId));
+    .from(guideAudios);
   const [r] = await db
     .select({ total: sql<number>`count(*)::int` })
     .from(routes)
-    .where(eq(routes.userId, userId));
+    .where(isNull(routes.userId));
   const reqRows = await db
     .select({ status: contentRequests.status, n: sql<number>`count(*)::int` })
     .from(contentRequests)
-    .where(eq(contentRequests.userId, userId))
     .groupBy(contentRequests.status);
   const requests: Record<RequestStatus, number> = {
     pending: 0,
@@ -517,7 +487,7 @@ export async function loadStats(db: ScriptDb, userId: string): Promise<WorkerSta
   };
   for (const row of reqRows) requests[row.status] = row.n;
 
-  const withoutCurrentAudio = await countGuidesNeedingAudio(db, userId);
+  const withoutCurrentAudio = await countGuidesNeedingAudio(db);
 
   return {
     places: p,
@@ -530,27 +500,25 @@ export async function loadStats(db: ScriptDb, userId: string): Promise<WorkerSta
 
 export async function getRequest(
   db: ScriptDb,
-  userId: string,
   id: string,
 ): Promise<(QueueRequest & { guideId: string | null }) | null> {
   const rows = await db
     .select(requestSelect)
     .from(contentRequests)
-    .innerJoin(places, and(eq(places.id, contentRequests.placeId), eq(places.userId, userId)))
-    .leftJoin(guides, and(eq(guides.id, contentRequests.guideId), eq(guides.userId, userId)))
-    .where(and(eq(contentRequests.id, id), eq(contentRequests.userId, userId)))
+    .innerJoin(places, eq(places.id, contentRequests.placeId))
+    .leftJoin(guides, eq(guides.id, contentRequests.guideId))
+    .where(eq(contentRequests.id, id))
     .limit(1);
   return rows[0] ? toQueueRequest(rows[0] as RequestRow) : null;
 }
 
-export async function claimRequest(tx: Tx, userId: string, id: string): Promise<boolean> {
+export async function claimRequest(tx: Tx, id: string): Promise<boolean> {
   const rows = await tx
     .update(contentRequests)
     .set({ status: "in_progress", claimedAt: sql`now()`, error: null })
     .where(
       and(
         eq(contentRequests.id, id),
-        eq(contentRequests.userId, userId),
         or(
           eq(contentRequests.status, "pending"),
           and(
@@ -564,14 +532,13 @@ export async function claimRequest(tx: Tx, userId: string, id: string): Promise<
   return rows.length > 0;
 }
 
-export async function completeRequest(tx: Tx, userId: string, id: string): Promise<boolean> {
+export async function completeRequest(tx: Tx, id: string): Promise<boolean> {
   const rows = await tx
     .update(contentRequests)
     .set({ status: "done", completedAt: sql`now()`, error: null })
     .where(
       and(
         eq(contentRequests.id, id),
-        eq(contentRequests.userId, userId),
         inArray(contentRequests.status, ["pending", "in_progress"]),
       ),
     )
@@ -581,7 +548,6 @@ export async function completeRequest(tx: Tx, userId: string, id: string): Promi
 
 export async function failRequest(
   tx: Tx,
-  userId: string,
   id: string,
   reason: string,
 ): Promise<boolean> {
@@ -591,7 +557,6 @@ export async function failRequest(
     .where(
       and(
         eq(contentRequests.id, id),
-        eq(contentRequests.userId, userId),
         inArray(contentRequests.status, ["pending", "in_progress"]),
       ),
     )

@@ -9,8 +9,6 @@ cd "$REPO"
 CONFIG="${RUMBO_AGENT_CONFIG:-$HOME/.config/rumbo/content-agent.env}"
 # shellcheck source=/dev/null
 if [ -f "$CONFIG" ]; then set -a; . "$CONFIG"; set +a; fi
-: "${RUMBO_OWNER_EMAIL:?Define RUMBO_OWNER_EMAIL en $CONFIG}"
-export RUMBO_OWNER_EMAIL
 export RUMBO_WORKER_DIR="${RUMBO_WORKER_DIR:-$HOME/.cache/rumbo-worker}"
 mkdir -p "$RUMBO_WORKER_DIR/guides"
 # Lock atómico: un symlink cuyo destino es el PID (ln -s falla si ya existe y nace con su contenido).
