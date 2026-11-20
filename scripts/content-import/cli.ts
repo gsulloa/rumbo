@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isInside } from "../content-worker/core/workdir.ts";
 import { parseCli } from "./core/args.ts";
 import { HELP_TEXT } from "./core/args.ts";
@@ -10,6 +11,9 @@ import { loadContent } from "./core/load.ts";
 import { buildPlan, selectOnly } from "./core/plan.ts";
 import { renderErrors, renderPlan, renderSummary } from "./core/render.ts";
 import { findUserIdByEmail, loadSnapshot } from "./core/repo.ts";
+
+// Raíz real del repo, derivada de la ubicación de este script (no del cwd).
+const REPO_ROOT = resolve(fileURLToPath(import.meta.url), "..", "..", "..");
 
 async function main(argv: string[]): Promise<number> {
   if (!existsSync("scripts/content-import/cli.ts")) {
@@ -29,7 +33,7 @@ async function main(argv: string[]): Promise<number> {
   }
   const { args } = parsed;
 
-  if (isInside(process.cwd(), resolve(args.dir))) {
+  if (isInside(REPO_ROOT, resolve(args.dir))) {
     console.error("Error: la carpeta de contenido debe estar fuera del repo (el contenido vive en la DB).");
     return 2;
   }
