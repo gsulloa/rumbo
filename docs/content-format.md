@@ -59,13 +59,15 @@ Categorías permitidas: `iglesia`, `museo`, `plaza`, `edificio-historico`, `mira
 | `language` | `"es"` | sí | literal | `guides.language` |
 | `title` | string | sí | 1–120 | `guides.title` |
 | `summary` | string | sí | 1–280 | `guides.summary` |
-| `body` | string | sí | 200–8000 caracteres, markdown simple | `guides.body` |
-| `script.long` | string | sí | 250–700 palabras (objetivo 300–550) | `guides.script_long` |
-| `script.short` | string | no | 80–250 palabras (objetivo 45–90 s) | `guides.script_short` |
+| `body` | string | sí | 200–8000 caracteres, markdown simple: `##`/`###`, párrafos, `**negrita**`, `*cursiva*`, listas `-`/`1.`, enlaces `[texto](https://…)` y citas `>`. Sin HTML (se descarta) ni imágenes | `guides.body` |
+| `script.long` | string | sí | 250–700 palabras (objetivo 300–550); texto plano sin markdown (se lee por TTS), párrafos separados por línea en blanco | `guides.script_long` |
+| `script.short` | string | no | 80–250 palabras (objetivo 45–90 s); texto plano sin markdown (se lee por TTS), párrafos separados por línea en blanco | `guides.script_short` |
 | `audio.long` / `audio.short` | literal | no | exactamente `"audio-long.mp3"` / `"audio-short.mp3"` | filas de `guide_audios` |
 | `contentVersion` | int | sí | ≥ 1 | `guides.content_version` |
 | `sources` | igual que lugar | sí | ≥ 1 | `guides.sources` |
 | `metadata` | `{generatedBy, generatedAt}` | sí | `generatedAt` ISO 8601 con zona | solo en el JSON |
+
+La ficha del lugar renderiza `body` como markdown en el servidor; el guion del reproductor se muestra tal cual (texto plano).
 
 `audio` apunta a archivos de la carpeta del lugar. URL, bytes, duración y sha256 los calcula RB-3.
 

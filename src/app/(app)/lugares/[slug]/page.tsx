@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { GuideMarkdown } from "@/components/markdown/guide-markdown";
 import { AddToTripButton } from "@/components/places/add-to-trip-button";
 import { DirectionsLink } from "@/components/places/directions-link";
 import { PlaceGuidePlayer } from "@/components/places/place-guide-player";
@@ -98,7 +99,7 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
           </section>
           <section className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold">Historia</h2>
-            <div className="whitespace-pre-line leading-relaxed">{guide.body}</div>
+            <GuideMarkdown>{guide.body}</GuideMarkdown>
           </section>
         </>
       ) : (
