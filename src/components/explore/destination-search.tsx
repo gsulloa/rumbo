@@ -84,14 +84,16 @@ export function DestinationSearch({ onSelect }: DestinationSearchProps): ReactNo
       fail(geocodeErrorMessage("invalid-query"));
       return;
     }
-    if (status === "loading" || coolingDown) return;
-    setError(null);
+    if (status === "loading") return;
     const cached = memo.current.get(q);
     if (cached) {
+      setError(null);
       setResults(cached);
       setStatus("done");
       return;
     }
+    if (coolingDown) return;
+    setError(null);
     setStatus("loading");
     try {
       const res = await fetch("/api/geocode?q=" + encodeURIComponent(q), {
@@ -155,7 +157,7 @@ export function DestinationSearch({ onSelect }: DestinationSearchProps): ReactNo
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <Button type="submit" size="sm" aria-label="Buscar" disabled={status === "loading" || coolingDown}>
+        <Button type="submit" size="sm" aria-label="Buscar" disabled={status === "loading"}>
           {status === "loading" ? <Loader2 className="animate-spin" /> : <Search />}
         </Button>
       </form>

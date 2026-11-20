@@ -94,6 +94,20 @@ Aplica la migración en producción **antes** de mergear RB-3, RB-6, RB-8, RB-12
 4. Verificación: `psql "$DATABASE_URL_UNPOOLED" -c "select tgname from pg_trigger where not tgisinternal order by 1"` tiene que listar `guides_owner`, `route_items_nesting`, `route_items_owner`, `trip_items_owner` y `visits_owner`. Luego `scripts/db/verify-schema.sql` (hace ROLLBACK; con un solo usuario los casos 9 y 11 dan SKIP).
 5. Rollback manual si hiciera falta: `DROP TRIGGER … ; DROP FUNCTION …` de los 4 triggers nuevos y volver a crear `route_items_check_nesting` con el cuerpo de `0001`.
 
+### Si una migración aborta
+
+Cuando un precheck de la migración (`RAISE EXCEPTION`, p. ej. el de `0002_owner_checks`) aborta, `drizzle-kit migrate` sale con código 1 pero no imprime el mensaje de Postgres.
+
+Para verlo, ejecuta la migración pendiente con `psql` dentro de una transacción que siempre termina en `ROLLBACK` (no deja cambios aunque la migración termine bien):
+
+```bash
+psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -c 'BEGIN' -f drizzle/<NNNN_nombre>.sql -c 'ROLLBACK'
+```
+
+`psql` muestra `ERROR: …` con el texto del `RAISE`. Las líneas `--> statement-breakpoint` son comentarios SQL. Con `ON_ERROR_STOP` la sesión se cierra en el error y la transacción se descarta.
+
+Corrige los datos que indica el mensaje y vuelve a correr `pnpm db:migrate`. Nunca ejecutes el `.sql` sin `BEGIN`/`ROLLBACK`: aplicaría la migración sin registrarla en `drizzle.__drizzle_migrations`.
+
 Nunca ejecutes `scripts/db/local-neon-auth-stub.sql` contra Neon (solo para Postgres local).
 
 ## 8. Smoke test

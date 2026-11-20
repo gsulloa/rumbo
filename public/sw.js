@@ -96,7 +96,11 @@ async function trimCache(name, max) {
 // Memo de un solo blob: Safari pide muchos trozos Range del mismo archivo.
 let lastAudio = null; // { url, blob, type }
 
-// Tras un purge (cierre de sesión) se bloquean escrituras en las cachés de usuario.
+// Tras un purge (cierre de sesión) se bloquean escrituras en PAGES_CACHE durante PURGE_BLOCK_MS.
+// Vive en memoria a propósito: el navegador no termina el SW mientras haya un fetch con
+// respondWith/waitUntil pendiente, y las navegaciones posteriores al logout no tienen sesión
+// (redirect o /auth, excluidas por shouldCachePage). AUDIO_CACHE la escribe solo el cliente
+// (downloadTripAudio), que se aborta en clearOfflineUserData.
 let purgeUntil = 0;
 
 function isPurging() {

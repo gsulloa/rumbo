@@ -24,7 +24,9 @@ const components: Components = {
     </blockquote>
   ),
   a: ({ children, href }) =>
-    isExternalHref(href) ? (
+    !href?.trim() ? (
+      <span>{children}</span>
+    ) : isExternalHref(href) ? (
       <a href={href} target="_blank" rel="noopener noreferrer" className={linkClass}>
         {children}
       </a>
