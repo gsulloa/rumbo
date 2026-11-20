@@ -1,4 +1,4 @@
-export type ImportErrorCode = "invalid" | "usage" | "config" | "user_not_found" | "write";
+export type ImportErrorCode = "invalid" | "usage" | "config" | "user_not_found" | "write" | "tts";
 
 export const EXIT_CODES = {
   ok: 0,
@@ -7,6 +7,7 @@ export const EXIT_CODES = {
   config: 2,
   user_not_found: 3,
   write: 4,
+  tts: 5,
 } as const;
 
 export class ImportError extends Error {

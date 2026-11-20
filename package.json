@@ -14,6 +14,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
     "content-import": "tsx scripts/content-import/cli.ts",
+    "content-worker": "tsx scripts/content-worker/cli.ts",
     "tts:kokoro": "uv run scripts/tts/kokoro_generate.py"
   },
   "dependencies": {
