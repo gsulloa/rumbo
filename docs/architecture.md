@@ -265,6 +265,8 @@ Un solo nivel. El trigger `route_items_nesting` rechaza con códigos propios: `R
 ### Wikipedia (#49)
 `origin = 'wikipedia'` exige `wikidata_id` (QID, `^Q[1-9][0-9]*$`); dedupe por `(user_id, wikidata_id)`. Solo se guardan nombre, coordenadas, QID y fuentes (Wikipedia CC BY-SA 4.0 / Wikidata CC0), sin texto de artículos; slug `<nombre>-wd-<qid>`. El botón «Agregar a la biblioteca» aparece tras «Ver de cerca» cuando el destacado no tiene pareja OSM. Los checks comparan `origin::text` porque `ADD VALUE` no se puede usar en la misma transacción que lo crea (`drizzle-kit migrate` aplica todo en una).
 
+**Destacados (#48/#50).** GeoSearch pide además `description` (Wikidata) y `langlinkscount` en la misma request, sin llamadas a Wikidata. El parseo excluye por el núcleo de la descripción (lista negra de tipos: bancos, organismos, eventos, universidades…) y por título solo cuando no hay descripción. El ranking usa `wikiScore = 0,5·ln(1+length) + 1,2·ln(1+idiomas) + 1,5 si hay término de patrimonio`, calibrado con Valencia y Toledo (`src/lib/fixtures/`). Siguen igual: 6 celdas por vista, debounce de 800 ms y caché de 24 h en memoria.
+
 ## Formato de contenido (RB-2)
 
 El contenido (lugares, audioguías y rutas) se escribe como JSON en `content/` y se valida con schemas zod

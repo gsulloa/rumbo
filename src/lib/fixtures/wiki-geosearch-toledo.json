@@ -1,0 +1,770 @@
+{
+  "query": {
+    "pages": [
+      {
+        "pageid": 1,
+        "title": "Catedral de Toledo",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.86,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q1"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 2,
+        "title": "Alcázar de Toledo",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.86001,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q2"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 3,
+        "title": "Sinagoga del Tránsito",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.86002,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q3"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 4,
+        "title": "Monasterio de San Juan de los Reyes",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.86003,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q4"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 5,
+        "title": "Santa María la Blanca (Toledo)",
+        "length": 10000,
+        "coordinates": [
+          {
+            "lat": 39.86004,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q5"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 20
+      },
+      {
+        "pageid": 6,
+        "title": "Plaza de prueba 1",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86005,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q6"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 7,
+        "title": "Plaza de prueba 2",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86006,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q7"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 8,
+        "title": "Plaza de prueba 3",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86007,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q8"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 9,
+        "title": "Plaza de prueba 4",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.860079999999996,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q9"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 10,
+        "title": "Plaza de prueba 5",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86009,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q10"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 11,
+        "title": "Plaza de prueba 6",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.8601,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q11"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 12,
+        "title": "Plaza de prueba 7",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86011,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q12"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 13,
+        "title": "Plaza de prueba 8",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86012,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q13"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 14,
+        "title": "Plaza de prueba 9",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86013,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q14"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 15,
+        "title": "Plaza de prueba 10",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86014,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q15"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 16,
+        "title": "Plaza de prueba 11",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86015,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q16"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 17,
+        "title": "Plaza de prueba 12",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86016,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q17"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 18,
+        "title": "Plaza de prueba 13",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86017,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q18"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 19,
+        "title": "Plaza de prueba 14",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86018,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q19"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 20,
+        "title": "Plaza de prueba 15",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86019,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q20"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 21,
+        "title": "Plaza de prueba 16",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.8602,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q21"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 22,
+        "title": "Plaza de prueba 17",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86021,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q22"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 23,
+        "title": "Plaza de prueba 18",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86022,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q23"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 24,
+        "title": "Plaza de prueba 19",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86023,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q24"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 25,
+        "title": "Plaza de prueba 20",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86024,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q25"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 26,
+        "title": "Plaza de prueba 21",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86025,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q26"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 27,
+        "title": "Plaza de prueba 22",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86026,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q27"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 28,
+        "title": "Plaza de prueba 23",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86027,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q28"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 29,
+        "title": "Plaza de prueba 24",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.860279999999996,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q29"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 30,
+        "title": "Plaza de prueba 25",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86029,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q30"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 31,
+        "title": "Plaza de prueba 26",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.8603,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q31"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 32,
+        "title": "Plaza de prueba 27",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86031,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q32"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 33,
+        "title": "Plaza de prueba 28",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86032,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q33"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 34,
+        "title": "Plaza de prueba 29",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86033,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q34"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 35,
+        "title": "Plaza de prueba 30",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86034,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q35"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 36,
+        "title": "Plaza de prueba 31",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86035,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q36"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 37,
+        "title": "Plaza de prueba 32",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86036,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q37"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 38,
+        "title": "Plaza de prueba 33",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.860369999999996,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q38"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 39,
+        "title": "Plaza de prueba 34",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86038,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q39"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 40,
+        "title": "Plaza de prueba 35",
+        "length": 1000,
+        "coordinates": [
+          {
+            "lat": 39.86039,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "pageprops": {
+          "wikibase_item": "Q40"
+        },
+        "description": "Monumento ficticio para probar la selección",
+        "langlinkscount": 1
+      },
+      {
+        "pageid": 1000,
+        "title": "Cortes de Castilla-La Mancha",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.86,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1001,
+        "title": "Corpus Christi en Toledo",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.86,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1002,
+        "title": "Hospital Nacional de Parapléjicos (Toledo)",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.86,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1003,
+        "title": "Campus de Toledo",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.86,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1004,
+        "title": "Archivo Municipal de Toledo",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.86,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      },
+      {
+        "pageid": 1005,
+        "title": "Archivo Histórico de la Nobleza",
+        "length": 100000,
+        "coordinates": [
+          {
+            "lat": 39.86,
+            "lon": -4.02,
+            "type": "landmark"
+          }
+        ],
+        "description": "Entidad ficticia para probar la exclusión",
+        "langlinkscount": 100
+      }
+    ]
+  }
+}
