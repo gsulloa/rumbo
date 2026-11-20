@@ -1,5 +1,6 @@
 // Solicitudes de ruta curada (#84): parámetros, límites y formato. Puro (lo usan app, worker y tests).
 import { z } from "zod";
+import { haversineMeters } from "./geo.ts";
 
 export const MAX_OPEN_ROUTE_REQUESTS = 3;
 export const ROUTE_NOTE_MIN = 10;
@@ -68,4 +69,86 @@ export function formatRouteBrief(b: RouteBrief): string {
 export function parseRouteBrief(raw: unknown): RouteBrief | null {
   const r = routeBriefSchema.safeParse(raw);
   return r.success ? r.data : null;
+}
+
+export const ROUTE_MIN_STOPS = 4;
+export const ROUTE_MAX_STOPS = 12;
+export const ROUTE_MAX_NEW_PLACES = 5;
+/** Velocidad con la que la app estima minutos de una ruta curada pensada para coche. */
+export const CAR_ESTIMATE_SPEED_KMH = 30;
+
+const KM_PER_DEG = 111.32;
+const SEARCH_SPAN_KM: Record<RouteMode, { min: number; max: number }> = {
+  walk: { min: 4, max: 25 },
+  car: { min: 40, max: 200 },
+};
+const LIMITS_KM: Record<RouteMode, { leg: number; total: number }> = {
+  walk: { leg: 3, total: 15 },
+  car: { leg: 100, total: 400 },
+};
+
+function lngPerKm(lat: number): number {
+  return 1 / (KM_PER_DEG * Math.max(Math.cos((lat * Math.PI) / 180), 0.01));
+}
+
+/** Zona de búsqueda: la de la solicitud, ampliada a un mínimo y recortada a un máximo según el modo. */
+export function routeSearchBbox(brief: RouteBrief): BriefBbox {
+  const [w, s, e, n] = brief.area.bbox;
+  const cLat = (s + n) / 2;
+  const cLng = (w + e) / 2;
+  const span = SEARCH_SPAN_KM[brief.mode];
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const halfLatKm = clamp(((n - s) * KM_PER_DEG) / 2, span.min / 2, span.max / 2);
+  const halfLngKm = clamp(
+    ((e - w) * KM_PER_DEG * Math.cos((cLat * Math.PI) / 180)) / 2,
+    span.min / 2,
+    span.max / 2,
+  );
+  const dLat = halfLatKm / KM_PER_DEG;
+  const dLng = halfLngKm * lngPerKm(cLat);
+  return [cLng - dLng, cLat - dLat, cLng + dLng, cLat + dLat];
+}
+
+/** Punto dentro de la caja (inclusivo), con un margen opcional en km. */
+export function pointInBbox(
+  bbox: BriefBbox,
+  p: { lat: number; lng: number },
+  marginKm = 0,
+): boolean {
+  const [w, s, e, n] = bbox;
+  const dLat = marginKm / KM_PER_DEG;
+  const dLng = marginKm * lngPerKm(p.lat);
+  return p.lat >= s - dLat && p.lat <= n + dLat && p.lng >= w - dLng && p.lng <= e + dLng;
+}
+
+export type RouteStopPoint = { slug: string; lat: number; lng: number };
+
+/** Problemas geográficos de una ruta propuesta (mensajes en español; [] si es válida). */
+export function routeGeometryProblems(stops: RouteStopPoint[], brief: RouteBrief): string[] {
+  const fmt = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 1 });
+  const limits = LIMITS_KM[brief.mode];
+  const how = brief.mode === "walk" ? "a pie" : "en coche";
+  const bbox = routeSearchBbox(brief);
+  const problems: string[] = [];
+  for (const st of stops) {
+    if (!pointInBbox(bbox, st, 0.5)) {
+      problems.push(`La parada '${st.slug}' está fuera de la zona solicitada (${brief.area.name}).`);
+    }
+  }
+  let total = 0;
+  for (let i = 1; i < stops.length; i++) {
+    const km = haversineMeters(stops[i - 1], stops[i]) / 1000;
+    total += km;
+    if (km > limits.leg) {
+      problems.push(
+        `El tramo '${stops[i - 1].slug}' → '${stops[i].slug}' mide ${fmt.format(km)} km (máximo ${limits.leg} km ${how}).`,
+      );
+    }
+  }
+  if (total > limits.total) {
+    problems.push(
+      `El recorrido total mide ${fmt.format(total)} km (máximo ${limits.total} km ${how}).`,
+    );
+  }
+  return problems;
 }
