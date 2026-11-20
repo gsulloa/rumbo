@@ -13,7 +13,12 @@ export const metadata = { title: "Lugares" };
 export default function LugaresPage({ searchParams }: PageProps<"/lugares">) {
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold">Lugares</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Lugares</h1>
+        <Link href="/solicitudes" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          Solicitudes
+        </Link>
+      </div>
       <Suspense fallback={<LibrarySkeleton />}>
         <LibraryContent searchParams={searchParams} />
       </Suspense>

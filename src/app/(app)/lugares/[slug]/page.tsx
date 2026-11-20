@@ -7,9 +7,11 @@ import { GuideMarkdown } from "@/components/markdown/guide-markdown";
 import { AddToTripButton } from "@/components/places/add-to-trip-button";
 import { DirectionsLink } from "@/components/places/directions-link";
 import { PlaceGuidePlayer } from "@/components/places/place-guide-player";
+import { RequestContentButton } from "@/components/places/request-content-button";
 import { PlaceMiniMap } from "@/components/places/place-mini-map";
 import { SiteQueue } from "@/components/places/site-queue";
 import { StopPlayButton } from "@/components/places/stop-play-button";
+import { hasCurrentLongAudio, openRequestFor } from "@/lib/content-requests";
 import { formatAudioMinutes } from "@/lib/guide-track";
 import { isHttpsUrl, mergeSources } from "@/lib/library";
 import { siteQueueTracks, splitSiteGuides, stopDuration } from "@/lib/site-stops";
@@ -110,16 +112,53 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
               scriptLong={guide.scriptLong}
               scriptShort={guide.scriptShort}
             />
+            {!hasCurrentLongAudio(guide) ? (
+              <RequestContentButton
+                kind="audio"
+                placeId={place.id}
+                guideId={guide.id}
+                open={!!openRequestFor(place.openRequests, "audio", guide.id)}
+                label="Solicitar audio"
+              />
+            ) : null}
           </section>
           <section className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold">Historia</h2>
             <GuideMarkdown>{guide.body}</GuideMarkdown>
           </section>
+          <section className="flex flex-col gap-2">
+            <h2 className="text-lg font-semibold">¿Falta algo?</h2>
+            <div className="flex flex-wrap gap-2">
+              <RequestContentButton
+                kind="guide"
+                withNote
+                placeId={place.id}
+                open={!!openRequestFor(place.openRequests, "guide")}
+                label="Solicitar ampliar la guía"
+              />
+              {stops.length === 0 ? (
+                <RequestContentButton
+                  kind="stops"
+                  withNote
+                  placeId={place.id}
+                  open={!!openRequestFor(place.openRequests, "stops")}
+                  label="Solicitar puntos internos"
+                />
+              ) : null}
+            </div>
+          </section>
         </>
       ) : stops.length === 0 ? (
         <Card>
-          <CardContent className="text-sm text-muted-foreground">
+          <CardContent className="flex flex-col items-start gap-3 text-sm text-muted-foreground">
             Sin audioguía todavía.
+            <RequestContentButton
+              kind="guide"
+              withNote
+              placeId={place.id}
+              open={!!openRequestFor(place.openRequests, "guide")}
+              label="Solicitar guía"
+            />
           </CardContent>
         </Card>
       ) : null}
@@ -153,9 +192,20 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
                       {stopTrack ? (
                         <StopPlayButton track={stopTrack} durationLabel={label} />
                       ) : (
-                        <p className="text-sm text-muted-foreground">
-                          Audio pendiente · {label} de lectura
-                        </p>
+                        <>
+                          <p className="text-sm text-muted-foreground">
+                            Audio pendiente · {label} de lectura
+                          </p>
+                          <div className="self-start">
+                            <RequestContentButton
+                              kind="audio"
+                              placeId={place.id}
+                              guideId={s.id}
+                              open={!!openRequestFor(place.openRequests, "audio", s.id)}
+                              label="Solicitar audio"
+                            />
+                          </div>
+                        </>
                       )}
                       <details className="text-sm">
                         <summary className="flex min-h-11 cursor-pointer items-center font-medium">

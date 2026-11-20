@@ -220,7 +220,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 
 ## Modelo de datos
 
-8 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` y `0002_owner_checks` custom, `0003_wikipedia_places` y `0004_site_stops` generadas).
+9 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` y `0002_owner_checks` custom, `0003_wikipedia_places`, `0004_site_stops` y `0005_content_requests` generadas, `0006_content_requests_owner` custom).
 
 ### Convenciones comunes
 - `id uuid` (`gen_random_uuid()`).
@@ -228,7 +228,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 - `created_at` / `updated_at` `timestamptz`.
 - Coordenadas `lat` / `lng` `double precision` en grados decimales WGS84 (`[lng, lat]` en GeoJSON y MapLibre). `Bbox = [west, south, east, north]`.
 - Las tablas hijas (`guide_audios`, `route_items`, `trip_items`) no tienen `user_id`: heredan el dueño del padre y se consultan siempre con join al padre filtrado por `user_id`.
-- La DB valida que las referencias cruzadas sean del mismo usuario con triggers `BEFORE INSERT/UPDATE` (`drizzle/0002_owner_checks.sql`, código `RB004`): `route_items.place_id`, `trip_items.place_id`, `trip_items.route_id`, `guides.place_id`, `visits.place_id` y `visits.trip_id`, además de `RB003` en `route_items.child_route_id`. Se eligieron triggers y no FK compuestas `(id, user_id)` porque `route_items`/`trip_items` no tienen `user_id` y añadirlo obligaría a cambiar columnas y todos los inserts. Límite: no reaccionan a un cambio de `user_id` en el padre (la app nunca lo cambia). `trips.current_place_id` todavía no está cubierto. `src/server/*` sigue validando antes de escribir; los triggers son la segunda línea.
+- La DB valida que las referencias cruzadas sean del mismo usuario con triggers `BEFORE INSERT/UPDATE` (`drizzle/0002_owner_checks.sql`, código `RB004`): `route_items.place_id`, `trip_items.place_id`, `trip_items.route_id`, `guides.place_id`, `visits.place_id`, `visits.trip_id`, `content_requests.place_id` y `content_requests.guide_id` (este último también exige que la guía sea del mismo lugar; trigger en `drizzle/0006_content_requests_owner.sql`), además de `RB003` en `route_items.child_route_id`. Se eligieron triggers y no FK compuestas `(id, user_id)` porque `route_items`/`trip_items` no tienen `user_id` y añadirlo obligaría a cambiar columnas y todos los inserts. Límite: no reaccionan a un cambio de `user_id` en el padre (la app nunca lo cambia). `trips.current_place_id` todavía no está cubierto. `src/server/*` sigue validando antes de escribir; los triggers son la segunda línea.
 
 ### Entidades
 
@@ -242,10 +242,12 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 | `trips` | `name`, `destination_name`, `destination_lat/lng`, `destination_bbox?`, `available_minutes`, `start_lat/lng?`, `walking_speed_kmh`, `planned_total_minutes?`, `current_place_id?` | — | Viaje planificado. |
 | `trip_items` | `trip_id`, `position`, `place_id` XOR `route_id` | `(trip_id, place_id)`, `(trip_id, route_id)`, `(trip_id, position)` diferido | Check `trip_items_one_target`. |
 | `visits` | `place_id`, `trip_id?`, `status` (`visited`/`skipped`), `visited_at`, `notes?` | — | Historial. |
+| `content_requests` | `kind` (`guide`/`stops`/`audio`), `place_id`, `guide_id?` (obligatorio solo en `audio`), `note?` (≤ 500), `status` (`pending`/`in_progress`/`done`/`failed`), `error?`, `claimed_at?`, `completed_at?` | parciales abiertos (`pending`/`in_progress`): `(user_id, place_id, kind)` para `guide`/`stops` y `(guide_id)` para `audio` | La app crea y cancela (solo `pending`); el worker de #68 reclama y cierra. |
 
 ### Por qué cada `on delete`
 - `user_id`: **cascade** (borrar la cuenta borra todo).
 - `guides.place_id` y `guide_audios.guide_id`: **cascade** (la guía no existe sin su lugar).
+- `content_requests.place_id` y `content_requests.guide_id`: **cascade** (la solicitud no tiene sentido sin su lugar o su guía).
 - `route_items.route_id` y `trip_items.trip_id`: **cascade** (los ítems son parte del padre).
 - `route_items.place_id`, `route_items.child_route_id`, `trip_items.place_id`, `trip_items.route_id`, `visits.place_id`: **restrict**. Reimportar o borrar nunca destruye rutas, viajes ni historial: hay que quitar el ítem primero (RB-8 informa dónde se usa).
 - `visits.trip_id` y `trips.current_place_id`: **set null** (borrar un viaje conserva las visitas).
@@ -312,6 +314,16 @@ Algunos sitios grandes tienen partes con guía propia (la Sala de Contratación 
 - **Cola:** `SiteQueue` registra con `setQueueHandlers` la guía general y los puntos con audio; anterior/siguiente (también desde la pantalla bloqueada) y avance automático con `onEnded`.
 - **Planificador y recorrido:** el sitio sigue siendo una sola parada; `estimated_visit_minutes` es la duración del sitio completo y el recorrido reproduce solo la guía general. Sin coordenadas, visitas ni «escuchado» por punto en este corte.
 - **Offline:** el manifiesto del viaje incluye la guía general y los puntos; `sw.js` y `offline-audio.ts` no cambian.
+
+### Solicitudes de contenido (#67)
+
+- **Tipos y estados:** `guide` (escribir o ampliar la guía general), `stops` (puntos internos) y `audio` (audio de una guía concreta, general o punto). Estados `pending` → `in_progress` → `done` | `failed`; la app solo crea (`pending`) y cancela (borra las `pending`).
+- **Sin duplicados abiertos:** dos únicos parciales sobre `pending`/`in_progress`; una solicitud `done` o `failed` no bloquea otra. Una guía con `long` al día (`content_version >= guides.content_version`) no admite solicitud de audio.
+- **La ficha sigue con 1 consulta:** `getPlaceDetail` trae las solicitudes abiertas con `with: contentRequests` en la misma consulta relacional.
+- **`/solicitudes`:** una consulta por página, keyset `(created_at desc, id desc)` de 20 con `?cursor=<iso>_<uuid>`; un cursor inválido muestra la primera página.
+- **Sin polling:** el estado se ve al recargar o navegar.
+- **La app nunca procesa solicitudes:** las toma un worker offline (#68).
+- Archivos: `src/lib/content-requests.ts`, `src/server/content-requests.ts`, `src/app/actions/content-requests.ts`, `src/components/{places/request-content-button,requests/cancel-request-button}.tsx`.
 
 ### Offline (RB-10)
 
