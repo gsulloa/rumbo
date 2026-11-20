@@ -50,6 +50,13 @@
       "when": 1795203465072,
       "tag": "0006_content_requests_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795215895045,
+      "tag": "0007_global_catalog",
+      "breakpoints": true
     }
   ]
 }

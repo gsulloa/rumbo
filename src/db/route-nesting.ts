@@ -1,5 +1,5 @@
 // Códigos SQLSTATE propios de los triggers `route_items_nesting` (drizzle/0001_route_constraints.sql)
-// y de propiedad (drizzle/0002_owner_checks.sql).
+// y de propiedad (drizzle/0002_owner_checks.sql, vigentes según drizzle/0007_global_catalog.sql).
 // Puro: sin `server-only` ni acceso a la DB (lo usan CLIs y server actions).
 export const ROUTE_NESTING_ERROR_CODES = {
   childHasChildren: "RB001",
@@ -24,7 +24,7 @@ export function routeNestingErrorMessage(err: unknown): string | null {
         case ROUTE_NESTING_ERROR_CODES.parentIsChild:
           return "Esta ruta ya está dentro de otra ruta; no puede contener rutas.";
         case ROUTE_NESTING_ERROR_CODES.differentOwner:
-          return "La ruta que intentas agregar no es tuya.";
+          return "Esa ruta no es tuya o es una ruta curada; solo puedes anidar rutas propias.";
         case ROUTE_NESTING_ERROR_CODES.ownerMismatch:
           return "Uno de los elementos pertenece a otro usuario.";
         case "23514":
