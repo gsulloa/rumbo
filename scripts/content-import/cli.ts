@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { isInside } from "../content-worker/core/workdir.ts";
 import { parseCli } from "./core/args.ts";
 import { HELP_TEXT } from "./core/args.ts";
 import { commitPlan } from "./core/commit.ts";
@@ -26,6 +28,11 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   const { args } = parsed;
+
+  if (isInside(process.cwd(), resolve(args.dir))) {
+    console.error("Error: la carpeta de contenido debe estar fuera del repo (el contenido vive en la DB).");
+    return 2;
+  }
 
   const loaded = await loadContent(args.dir, { skipAudio: args.skipAudio });
   if (!loaded.ok) {

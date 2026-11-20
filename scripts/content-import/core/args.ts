@@ -15,14 +15,14 @@ export type CliArgs = {
 
 export type ParsedCli = { kind: "help" } | { kind: "run"; args: CliArgs };
 
-export const HELP_TEXT = `Uso: pnpm content-import --email <email> [opciones]
+export const HELP_TEXT = `Uso: pnpm content-import --email <email> --dir <ruta> [opciones]
 
-Importa lugares, audioguías y rutas de content/ a la base de datos (y los MP3 a Vercel Blob).
+Importa lugares, audioguías y rutas desde una carpeta (fuera del repo) a la base de datos (y los MP3 a Vercel Blob).
 Por defecto es un dry-run: muestra el plan y no escribe nada.
 
 Opciones:
   --email <email>   Email del usuario dueño de los datos (obligatorio)
-  --dir <ruta>      Carpeta de contenido (por defecto: content)
+  --dir <ruta>      Carpeta de contenido, fuera del repo (obligatorio)
   --only <slug>     Importa solo ese lugar, guía o ruta y sus dependencias
   --commit          Escribe en la base de datos y sube los audios
   --skip-audio      No lee ni sube MP3 (importa solo texto)
@@ -72,6 +72,13 @@ export function parseCli(argv: string[]): ParsedCli {
     throw new ImportError("usage", `El email '${values.email}' no es válido`);
   }
 
+  if (!values.dir) {
+    throw new ImportError(
+      "usage",
+      "Falta --dir <ruta>: carpeta de contenido fuera del repo (ver docs/content-import.md)",
+    );
+  }
+
   let only: string | null = null;
   if (values.only !== undefined) {
     const r = slugSchema.safeParse(values.only);
@@ -85,7 +92,7 @@ export function parseCli(argv: string[]): ParsedCli {
     kind: "run",
     args: {
       email: values.email,
-      dir: values.dir ?? "content",
+      dir: values.dir,
       only,
       commit: values.commit ?? false,
       skipAudio: values["skip-audio"] ?? false,

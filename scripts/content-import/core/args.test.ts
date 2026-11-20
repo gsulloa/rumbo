@@ -17,16 +17,17 @@ describe("parseCli", () => {
   });
 
   it("falta email", () => usageError([]));
-  it("email inválido", () => usageError(["--email", "no-es-email"]));
-  it("flag desconocido", () => usageError(["--email", "a@b.cl", "--nope"]));
-  it("only con slug inválido", () => usageError(["--email", "a@b.cl", "--only", "No Valido"]));
+  it("falta dir", () => usageError(["--email", "a@b.cl"]));
+  it("email inválido", () => usageError(["--email", "no-es-email", "--dir", "/tmp/c"]));
+  it("flag desconocido", () => usageError(["--email", "a@b.cl", "--dir", "/tmp/c", "--nope"]));
+  it("only con slug inválido", () => usageError(["--email", "a@b.cl", "--dir", "/tmp/c", "--only", "No Valido"]));
 
   it("defaults", () => {
-    assert.deepEqual(parseCli(["--email", "a@b.cl"]), {
+    assert.deepEqual(parseCli(["--email", "a@b.cl", "--dir", "/tmp/c"]), {
       kind: "run",
       args: {
         email: "a@b.cl",
-        dir: "content",
+        dir: "/tmp/c",
         only: null,
         commit: false,
         skipAudio: false,

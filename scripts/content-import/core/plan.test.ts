@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
-import { before, describe, it } from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
 import { buildPlan, guideValuesFromContent, placeValuesFromContent, routeValuesFromContent, selectOnly } from "./plan.ts";
+import { writeSyntheticContent } from "../../../src/lib/fixtures/synthetic-content.ts";
 import { loadContent } from "./load.ts";
 import type { DbSnapshot, LoadedContent, LocalAudio, PlanOptions } from "./types.ts";
 
@@ -8,10 +12,16 @@ const OPTS: PlanOptions = { force: false, skipAudio: false, skipRoutes: false, o
 const EMPTY: DbSnapshot = { places: [], guides: [], audios: [], routes: [] };
 
 let seed: LoadedContent;
+let dir: string;
 before(async () => {
-  const r = await loadContent("content", { skipAudio: false });
+  dir = await mkdtemp(join(tmpdir(), "rb3-plan-"));
+  await writeSyntheticContent(dir);
+  const r = await loadContent(dir, { skipAudio: false });
   assert.ok(r.ok);
   if (r.ok) seed = r.content;
+});
+after(async () => {
+  await rm(dir, { recursive: true, force: true });
 });
 
 /** Snapshot idéntico al contenido, con ids inventados. */
@@ -34,13 +44,13 @@ function clone(c: LoadedContent, patch: Partial<LoadedContent>): LoadedContent {
 }
 
 describe("buildPlan", () => {
-  it("seed con base vacía: todo create", () => {
+  it("contenido con base vacía: todo create", () => {
     const plan = buildPlan(seed, EMPTY, OPTS);
     assert.equal(plan.places.filter((s) => s.action === "create").length, seed.places.length);
     assert.equal(plan.guides.filter((s) => s.action === "create").length, seed.guides.length);
     assert.equal(plan.routes.filter((s) => s.action === "create").length, seed.routes.length);
     const slugs = plan.routes.map((s) => s.slug);
-    assert.ok(slugs.indexOf("valencia-historica") < slugs.indexOf("valencia-imprescindible"));
+    assert.ok(slugs.indexOf("ruta-base") < slugs.indexOf("ruta-compuesta"));
     assert.equal(plan.blocking, false);
   });
 
@@ -132,7 +142,7 @@ describe("buildPlan", () => {
 
   it("guía existente movida a un lugar con guía en ese idioma: invalid", () => {
     const db = snapshotOf(seed);
-    const [a, b] = seed.guides;
+    const [a, b] = seed.guides.filter((g) => !g.stop);
     const guides = seed.guides.map((g) => (g.slug === a.slug ? { ...g, placeSlug: b.placeSlug } : g));
     const plan = buildPlan(clone(seed, { guides }), db, OPTS);
     const step = plan.guides.find((s) => s.slug === a.slug)!;
@@ -192,7 +202,7 @@ describe("buildPlan", () => {
 });
 
 describe("buildPlan: puntos internos", () => {
-  const LONJA = "lonja-de-la-seda";
+  const LONJA = "lonja-gamma";
 
   /** Snapshot con solo las guías generales (sin puntos) del seed. */
   function dbWithoutStops(): DbSnapshot {
@@ -201,10 +211,10 @@ describe("buildPlan: puntos internos", () => {
     return db;
   }
 
-  it("los puntos de la Lonja van en create, sin invalid", () => {
+  it("los puntos internos van en create, sin invalid", () => {
     const plan = buildPlan(seed, dbWithoutStops(), OPTS);
     const stops = plan.guides.filter((s) => s.values.stopPosition !== null);
-    assert.ok(stops.length >= 5);
+    assert.equal(stops.length, 2);
     for (const s of stops) assert.equal(s.action, "create", s.slug);
     assert.equal(plan.guides.filter((s) => s.action === "invalid").length, 0);
     assert.equal(plan.blocking, false);
@@ -225,14 +235,14 @@ describe("buildPlan: puntos internos", () => {
 
 describe("selectOnly", () => {
   it("ruta con hijas: lugares y guías", () => {
-    const sel = selectOnly(seed, "valencia-imprescindible")!;
+    const sel = selectOnly(seed, "ruta-compuesta")!;
     assert.equal(sel.routes.length, 2);
-    assert.equal(sel.places.length, 5);
-    // 5 guías generales + los puntos internos de los lugares elegidos (la Lonja).
+    assert.equal(sel.places.length, 3);
+    // 3 guías generales + los puntos internos de los lugares elegidos (lonja-gamma).
     const stops = seed.guides.filter((g) => g.stop && sel.places.some((p) => p.slug === g.placeSlug));
-    assert.ok(stops.length >= 5);
-    assert.equal(sel.guides.length, 5 + stops.length);
-    assert.equal(sel.guideHashes.size, 5 + stops.length);
+    assert.equal(stops.length, 2);
+    assert.equal(sel.guides.length, 3 + stops.length);
+    assert.equal(sel.guideHashes.size, 3 + stops.length);
   });
   it("slug inexistente", () => {
     assert.equal(selectOnly(seed, "no-existe"), null);

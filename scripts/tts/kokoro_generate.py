@@ -4,21 +4,17 @@
 # ///
 """Genera los audios de las audioguías con Kokoro-82M (local, offline).
 
-Lee content/places/<slug>/guide.es.json y los puntos internos
-content/places/<slug>/stops/<punto>/guide.es.json (#53) y escribe audio-long.mp3 y audio-short.mp3
-(mono, 24 kHz, 64 kbps) junto a cada guía (los puntos solo tienen guion largo), que luego sube
-`pnpm content-import`. Los MP3 no se commitean.
+Los MP3 se escriben en mono, 24 kHz, 64 kbps y no se commitean. El contenido ya no vive en el repo.
 
 Modo manifiesto (lo usa el worker: `pnpm content-worker audio`, ver docs/content-worker.md):
     uv run scripts/tts/kokoro_generate.py --manifest m.json --report r.json
 con m.json = {"items": [{"id", "title", "text", "out"}]} (`out` absoluto y terminado en .mp3).
-No lee `content/` ni escribe sidecars; deja un reporte JSON con el resultado de cada ítem.
+No escribe sidecars; deja un reporte JSON con el resultado de cada ítem.
 
-Uso del modo carpeta (desde la raíz del repo; solo para pruebas):
-    pnpm tts:kokoro
-    pnpm tts:kokoro --only torres-de-quart --force
-    pnpm tts:kokoro --only lonja-de-la-seda      # la guía general y sus 5 puntos internos
-    pnpm tts:kokoro --voice em_alex --variant short --out-dir /tmp/rumbo-tts-samples/em_alex
+Modo carpeta (para importaciones masivas con `pnpm content-import --dir`): lee
+<dir>/places/<slug>/guide.es.json y los puntos internos <dir>/places/<slug>/stops/<punto>/guide.es.json
+y escribe audio-long.mp3 y audio-short.mp3 junto a cada guía (los puntos solo tienen guion largo):
+    pnpm tts:kokoro --dir /ruta/externa [--only <slug>] [--force]
 """
 
 import os
@@ -239,7 +235,7 @@ def fmt_mb(n_bytes: float) -> str:
 
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Genera audios de audioguías con Kokoro-82M.")
-    ap.add_argument("--dir", default=None, help="Carpeta de contenido (por defecto: content)")
+    ap.add_argument("--dir", default=None, help="Carpeta de contenido fuera del repo (modo carpeta)")
     ap.add_argument("--only", help="Un lugar (torres-de-quart; con sus puntos internos), su guía (torres-de-quart-es) o un punto (lonja-de-la-seda-torre-y-capilla-es)")
     ap.add_argument("--variant", choices=["long", "short", "all"], default="all",
                     help="Qué guiones generar (por defecto: all)")
@@ -252,6 +248,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--manifest", help="Modo manifiesto: JSON {\"items\": [{id, title, text, out}]} (lo usa el worker)")
     ap.add_argument("--report", help="Ruta del reporte JSON (obligatorio con --manifest)")
     args = ap.parse_args()
+    if not args.manifest and not args.dir:
+        ap.error("indica --dir <carpeta> o --manifest <json> (el contenido ya no vive en el repo)")
     if args.manifest:
         if not args.report:
             ap.error("--manifest exige --report")
@@ -341,7 +339,7 @@ def main() -> int:
         print(f"aviso: la voz {args.voice} no parece española (ef_/em_)", file=sys.stderr)
     if args.manifest:
         return run_manifest(args)
-    content_dir = Path(args.dir or "content")  # el default implícito se elimina en #69
+    content_dir = Path(args.dir)
     if not content_dir.is_dir():
         print(f"error: no existe la carpeta {content_dir}", file=sys.stderr)
         return 2

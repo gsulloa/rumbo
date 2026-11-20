@@ -75,8 +75,8 @@ async function LibraryContent({
         <CardContent className="flex flex-col gap-3 text-sm">
           <p className="font-medium">Todavía no tienes lugares.</p>
           <p className="text-muted-foreground">
-            Importa lugares y audioguías desde JSON con <code>pnpm content-import</code> (ver{" "}
-            <code>docs/content-format.md</code>) o agrega lugares desde el mapa en «Explorar todo».
+            Agrega lugares desde el mapa en «Explorar todo». Después podrás pedir su guía y su audio
+            desde la ficha de cada lugar.
           </p>
           <Link
             href="/mapa?modo=todo"

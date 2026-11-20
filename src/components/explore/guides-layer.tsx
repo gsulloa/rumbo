@@ -96,8 +96,7 @@ export const useGuidesLayer: ExploreLayer = ({ active, selectedId }) => {
     overlay = (
       <div className="flex flex-col items-start gap-1">
         <p role="status" className={pill}>
-          Aún no importaste audioguías: ejecuta{" "}
-          <code className="font-mono">pnpm content-import --email &lt;tu-email&gt; --commit</code>.
+          Aún no tienes audioguías. Abre un lugar y usa «Solicitar guía».
         </p>
         <Link href="/mapa?modo=todo" className={`${pill} underline`}>
           O explora lugares de OpenStreetMap
