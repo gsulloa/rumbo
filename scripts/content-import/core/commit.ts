@@ -1,7 +1,7 @@
 import { routeNestingErrorMessage } from "../../../src/db/route-nesting.ts";
 import { audioDurationSeconds, uploadAudio } from "./audio.ts";
 import type { ScriptDb } from "./db.ts";
-import { ImportError } from "./errors.ts";
+import { ImportError, errorText } from "./errors.ts";
 import {
   insertGuide,
   insertPlace,
@@ -31,7 +31,7 @@ export type CommitSummary = {
 };
 
 function errorMessage(err: unknown): string {
-  return routeNestingErrorMessage(err) ?? (err instanceof Error ? err.message : String(err));
+  return routeNestingErrorMessage(err) ?? errorText(err);
 }
 
 export async function commitPlan(

@@ -3,7 +3,7 @@ import { parseCli } from "./core/args.ts";
 import { HELP_TEXT } from "./core/args.ts";
 import { commitPlan } from "./core/commit.ts";
 import { connectScriptDb, describeDatabase, scriptDatabaseUrl } from "./core/db.ts";
-import { ImportError, exitCodeFor } from "./core/errors.ts";
+import { ImportError, errorText, exitCodeFor } from "./core/errors.ts";
 import { loadContent } from "./core/load.ts";
 import { buildPlan, selectOnly } from "./core/plan.ts";
 import { renderErrors, renderPlan, renderSummary } from "./core/render.ts";
@@ -93,7 +93,7 @@ main(process.argv.slice(2)).then(
   },
   (err: unknown) => {
     if (err instanceof ImportError) console.error(`Error: ${err.message}`);
-    else console.error(`Error inesperado: ${err instanceof Error ? err.message : String(err)}`);
+    else console.error(`Error inesperado: ${errorText(err)}`);
     process.exitCode = exitCodeFor(err);
   },
 );
