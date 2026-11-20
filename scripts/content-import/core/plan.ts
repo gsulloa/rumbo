@@ -74,7 +74,7 @@ function differs(a: unknown, b: unknown): boolean {
   return a !== b;
 }
 
-function changedFields<N extends object, P extends object>(
+export function changedFields<N extends object, P extends object>(
   next: N,
   prev: P,
   fields: (keyof N & keyof P & string)[],
@@ -88,7 +88,7 @@ const PLACE_FIELDS = [
   "wikidataId",
 ] as const satisfies readonly (keyof PlaceValues)[];
 
-const GUIDE_FIELDS = [
+export const GUIDE_FIELDS = [
   "title", "summary", "body", "scriptLong", "scriptShort", "sources",
   "contentVersion", "contentHash", "language", "stopPosition",
 ] as const satisfies readonly (keyof GuideValues)[];

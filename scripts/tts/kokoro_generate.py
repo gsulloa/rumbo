@@ -9,7 +9,12 @@ content/places/<slug>/stops/<punto>/guide.es.json (#53) y escribe audio-long.mp3
 (mono, 24 kHz, 64 kbps) junto a cada guía (los puntos solo tienen guion largo), que luego sube
 `pnpm content-import`. Los MP3 no se commitean.
 
-Uso (desde la raíz del repo):
+Modo manifiesto (lo usa el worker: `pnpm content-worker audio`, ver docs/content-worker.md):
+    uv run scripts/tts/kokoro_generate.py --manifest m.json --report r.json
+con m.json = {"items": [{"id", "title", "text", "out"}]} (`out` absoluto y terminado en .mp3).
+No lee `content/` ni escribe sidecars; deja un reporte JSON con el resultado de cada ítem.
+
+Uso del modo carpeta (desde la raíz del repo; solo para pruebas):
     pnpm tts:kokoro
     pnpm tts:kokoro --only torres-de-quart --force
     pnpm tts:kokoro --only lonja-de-la-seda      # la guía general y sus 5 puntos internos
@@ -43,7 +48,7 @@ MODEL_REPO = "hexgrad/Kokoro-82M"
 LANG_CODE = "e"
 SAMPLE_RATE = 24000
 # Súbelo si cambian los parámetros de ffmpeg o el silencio (invalida los sidecars).
-PIPELINE_VERSION = 1
+PIPELINE_VERSION = 2
 PARAGRAPH_PAUSE_S = 0.5
 LEAD_SILENCE_S = 0.2
 
@@ -73,6 +78,9 @@ FFMPEG_ARGS = [
     "-codec:a", "libmp3lame",
     "-b:a", "64k",
     "-id3v2_version", "3",
+    "-map_metadata", "-1",
+    "-fflags", "+bitexact",
+    "-flags:a", "+bitexact",
 ]
 
 VARIANTS = ("long", "short")
@@ -193,6 +201,33 @@ def probe_duration(mp3: Path) -> float:
     return float(out)
 
 
+def generate_one(
+    state: dict, text_raw: str, title: str, out_mp3: Path, voice: str, speed: float, device: str
+) -> tuple[float, int, float]:
+    """Sintetiza `text_raw` a `out_mp3` (mono, 24 kHz, 64 kbps). Devuelve (duración, bytes, segundos)."""
+    text = prepare_text(text_raw)
+    out_mp3.parent.mkdir(parents=True, exist_ok=True)
+    tmp_dir = Path(tempfile.mkdtemp(dir=out_mp3.parent, suffix=".tmp"))
+    try:
+        if state.get("pipeline") is None:
+            from kokoro import KPipeline  # import tardío: --help rápido
+
+            state["pipeline"] = KPipeline(lang_code=LANG_CODE, repo_id=MODEL_REPO, device=device)
+        import soundfile
+
+        t0 = time.perf_counter()
+        audio = synthesize(state["pipeline"], text, voice, speed)
+        wav = tmp_dir / "out.wav"
+        soundfile.write(str(wav), audio, SAMPLE_RATE)
+        elapsed = time.perf_counter() - t0
+        tmp_mp3 = tmp_dir / "out.mp3"
+        encode_mp3(wav, tmp_mp3, title)
+        os.replace(tmp_mp3, out_mp3)
+        return probe_duration(out_mp3), out_mp3.stat().st_size, elapsed
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def fmt_duration(seconds: float) -> str:
     total = int(round(seconds))
     return f"{total // 60}:{total % 60:02d}"
@@ -204,7 +239,7 @@ def fmt_mb(n_bytes: float) -> str:
 
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Genera audios de audioguías con Kokoro-82M.")
-    ap.add_argument("--dir", default="content", help="Carpeta de contenido (por defecto: content)")
+    ap.add_argument("--dir", default=None, help="Carpeta de contenido (por defecto: content)")
     ap.add_argument("--only", help="Un lugar (torres-de-quart; con sus puntos internos), su guía (torres-de-quart-es) o un punto (lonja-de-la-seda-torre-y-capilla-es)")
     ap.add_argument("--variant", choices=["long", "short", "all"], default="all",
                     help="Qué guiones generar (por defecto: all)")
@@ -214,10 +249,83 @@ def parse_args() -> argparse.Namespace:
                     help="Dispositivo de torch (por defecto: cpu)")
     ap.add_argument("--force", action="store_true", help="Regenera aunque el hash coincida")
     ap.add_argument("--out-dir", help="Escribe en <out-dir>/<lugar>/ en vez de la carpeta del lugar")
+    ap.add_argument("--manifest", help="Modo manifiesto: JSON {\"items\": [{id, title, text, out}]} (lo usa el worker)")
+    ap.add_argument("--report", help="Ruta del reporte JSON (obligatorio con --manifest)")
     args = ap.parse_args()
+    if args.manifest:
+        if not args.report:
+            ap.error("--manifest exige --report")
+        if args.dir or args.only or args.out_dir or args.variant != "all" or args.force:
+            ap.error("--manifest es incompatible con --dir, --only, --out-dir, --variant y --force")
     if not 0.5 <= args.speed <= 2.0:
         ap.error("--speed debe estar entre 0.5 y 2.0")
     return args
+
+
+def run_manifest(args: argparse.Namespace) -> int:
+    try:
+        data = json.loads(Path(args.manifest).read_text("utf-8"))
+        items = data["items"]
+        for it in items:
+            for key in ("id", "title", "text", "out"):
+                if not isinstance(it.get(key), str) or not it[key]:
+                    raise ValueError(f"ítem sin '{key}'")
+            if not os.path.isabs(it["out"]) or not it["out"].endswith(".mp3"):
+                raise ValueError(f"'out' debe ser absoluto y terminar en .mp3: {it['out']}")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"error: manifiesto inválido: {e}", file=sys.stderr)
+        return 2
+
+    state: dict = {}
+    results: list[dict] = []
+    rows: list[tuple[str, str, float | None, int | None, float | None]] = []
+    failed = False
+    for it in items:
+        try:
+            print(f"generando {it['id']}…", file=sys.stderr)
+            duration, size, elapsed = generate_one(
+                state, it["text"], it["title"], Path(it["out"]), args.voice, args.speed, args.device
+            )
+            results.append({"id": it["id"], "status": "generated",
+                            "durationSeconds": round(duration, 2), "bytes": size})
+            rows.append((it["id"], "generado", duration, size, elapsed))
+        except Exception as e:  # noqa: BLE001 - seguimos con los demás ítems
+            failed = True
+            results.append({"id": it["id"], "status": "error", "error": str(e)})
+            rows.append((it["id"], f"error: {e}", None, None, None))
+
+    Path(args.report).write_text(
+        json.dumps(
+            {
+                "voice": args.voice,
+                "speed": args.speed,
+                "device": args.device,
+                "model": MODEL_REPO,
+                "pipelineVersion": PIPELINE_VERSION,
+                "items": results,
+            },
+            indent=2,
+            ensure_ascii=False,
+        ) + "\n",
+        "utf-8",
+    )
+
+    print("| id | estado | duración | tamaño | tiempo |")
+    print("|---|---|---|---|---|")
+    total_s = 0.0
+    total_b = 0
+    for item_id, status, dur, size, took in rows:
+        total_s += dur or 0.0
+        total_b += size or 0
+        print(
+            f"| {item_id} | {status} | "
+            f"{fmt_duration(dur) if dur is not None else ''} | "
+            f"{fmt_mb(size) + ' MB' if size is not None else ''} | "
+            f"{f'{took:.1f} s' if took is not None else ''} |"
+        )
+    print(f"| **total** | | {fmt_duration(total_s)} | {fmt_mb(total_b)} MB | |")
+    print(f"\nVoz: {args.voice} · velocidad: {args.speed} · dispositivo: {args.device}")
+    return 1 if failed else 0
 
 
 def main() -> int:
@@ -229,13 +337,14 @@ def main() -> int:
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         print("error: faltan ffmpeg/ffprobe (brew install ffmpeg)", file=sys.stderr)
         return 2
-    content_dir = Path(args.dir)
+    if not args.voice.startswith(("ef_", "em_")):
+        print(f"aviso: la voz {args.voice} no parece española (ef_/em_)", file=sys.stderr)
+    if args.manifest:
+        return run_manifest(args)
+    content_dir = Path(args.dir or "content")  # el default implícito se elimina en #69
     if not content_dir.is_dir():
         print(f"error: no existe la carpeta {content_dir}", file=sys.stderr)
         return 2
-    if not args.voice.startswith(("ef_", "em_")):
-        print(f"aviso: la voz {args.voice} no parece española (ef_/em_)", file=sys.stderr)
-
     try:
         guides = find_guides(content_dir, args.only)
     except FileNotFoundError as e:
@@ -244,7 +353,7 @@ def main() -> int:
 
     variants = VARIANTS if args.variant == "all" else (args.variant,)
     out_root = Path(args.out_dir) if args.out_dir else None
-    pipeline = None
+    state: dict = {}
     rows: list[tuple[str, str, str, float | None, int | None, float | None]] = []
     failed = False
 
@@ -269,25 +378,12 @@ def main() -> int:
                 continue
 
             target_dir.mkdir(parents=True, exist_ok=True)
-            tmp_dir = Path(tempfile.mkdtemp(dir=target_dir, suffix=".tmp"))
             try:
-                if pipeline is None:
-                    from kokoro import KPipeline  # import tardío: --help rápido
-
-                    pipeline = KPipeline(lang_code=LANG_CODE, repo_id=MODEL_REPO, device=args.device)
-                import soundfile
-
                 print(f"generando {place_slug} ({variant})…", file=sys.stderr)
-                t0 = time.perf_counter()
-                audio = synthesize(pipeline, text, args.voice, args.speed)
-                wav = tmp_dir / "out.wav"
-                soundfile.write(str(wav), audio, SAMPLE_RATE)
-                elapsed = time.perf_counter() - t0
-                out_mp3 = tmp_dir / "out.mp3"
-                encode_mp3(wav, out_mp3, f"{guide.get('title', place_slug)} ({variant})")
-                os.replace(out_mp3, mp3)
-                duration = probe_duration(mp3)
-                size = mp3.stat().st_size
+                duration, size, elapsed = generate_one(
+                    state, script[variant], f"{guide.get('title', place_slug)} ({variant})",
+                    mp3, args.voice, args.speed, args.device,
+                )
                 sidecar.write_text(
                     json.dumps(
                         {
@@ -308,8 +404,6 @@ def main() -> int:
             except Exception as e:  # noqa: BLE001 - seguimos con las demás guías
                 failed = True
                 rows.append((place_slug, variant, f"error: {e}", None, None, None))
-            finally:
-                shutil.rmtree(tmp_dir, ignore_errors=True)
 
     print("| lugar | variante | estado | duración | tamaño | tiempo |")
     print("|---|---|---|---|---|---|")

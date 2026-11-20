@@ -22,6 +22,9 @@ brew install espeak-ng ffmpeg
 
 ### Uso
 
+El flujo normal es `pnpm content-worker audio` (genera, sube y registra; ver `docs/content-worker.md`).
+El modo carpeta de abajo queda para pruebas y muestras de voces.
+
 Desde la raíz del repo:
 
 ```bash
@@ -45,6 +48,33 @@ pnpm tts:kokoro --voice em_alex --variant short --only torres-de-quart --out-dir
 El script sintetiza párrafo a párrafo (0,5 s de pausa entre ellos), codifica con ffmpeg
 (`loudnorm=I=-16:TP=-1.5:LRA=11`, mono, 24 kHz, MP3 a 64 kbps) y termina con una tabla de duración,
 tamaño y tiempo. Los MP3 de un punto interno se escriben en `stops/<punto>/` (solo `audio-long.mp3`: los puntos no llevan guion corto). Tras generarlos hay que declarar `"audio": { "long": "audio-long.mp3" }` en la guía del punto y reimportar. Código de salida: 0 todo bien, 1 si falló alguna guía, 2 error de uso.
+
+### Modo manifiesto (worker)
+
+`pnpm content-worker audio` ejecuta Kokoro con un manifiesto en vez de leer `content/`:
+
+```bash
+uv run scripts/tts/kokoro_generate.py --manifest m.json --report r.json [--voice ef_dora] [--device cpu]
+```
+
+Entrada (`m.json`; `out` absoluto y terminado en `.mp3`):
+
+```json
+{ "items": [ { "id": "plaza-redonda-es/long", "title": "…", "text": "…", "out": "/ruta/larga.mp3" } ] }
+```
+
+Reporte (`r.json`), un elemento por ítem; si uno falla, los demás siguen:
+
+```json
+{ "voice": "ef_dora", "speed": 1.0, "device": "cpu", "model": "hexgrad/Kokoro-82M", "pipelineVersion": 1,
+  "items": [ { "id": "…", "status": "generated", "durationSeconds": 118.0, "bytes": 944733 },
+             { "id": "…", "status": "error", "error": "…" } ] }
+```
+
+Es incompatible con `--dir`, `--only`, `--out-dir`, `--variant` y `--force`. No escribe sidecars: la
+idempotencia la da la DB (`content_version` y sha256). Código de salida: 0 todo bien, 1 si falló un
+ítem, 2 manifiesto inválido o error de uso. La voz, `RESPELL`, ffmpeg y `PIPELINE_VERSION` son los mismos
+que en el modo carpeta.
 
 ### Idempotencia
 
