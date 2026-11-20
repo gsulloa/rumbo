@@ -15,6 +15,9 @@
 //   `drizzle/0007_global_catalog.sql`.
 // - guides.stop_position: NULL = guía general (única por lugar e idioma); >= 1 = punto interno (#53).
 // - content_requests (#67): solicitudes de contenido; abierta única por (place_id, kind) (#80).
+// - Rol de la app `rumbo_app` (#82): GRANTs y RLS de routes/route_items en drizzle/0008_app_role.sql.
+//   No declarar políticas en Drizzle. Toda tabla nueva necesita su GRANT explícito en la migración
+//   que la crea (SELECT ya llega por ALTER DEFAULT PRIVILEGES; INSERT/UPDATE/DELETE no).
 // - origin = 'wikipedia' exige wikidata_id (QID); único global parcial (wikidata_id) (#49, #80).
 import { relations, sql } from "drizzle-orm";
 import {
