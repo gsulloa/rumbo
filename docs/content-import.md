@@ -1,22 +1,23 @@
 # Importación de contenido (`pnpm content-import`)
 
-CLI local que lee `content/` (formato en [content-format.md](./content-format.md)), lo valida con los
-schemas de RB-2, calcula un plan y, con `--commit`, sube los MP3 a Vercel Blob y hace upsert en la DB
-en el orden lugares → guías → rutas. Por defecto es un **dry-run**: no escribe nada.
+CLI para importaciones masivas (p. ej. una región nueva) desde una carpeta **fuera del repo**. El flujo
+normal de guías y audios es el worker ([content-worker.md](./content-worker.md)). Lee la carpeta (formato en
+[content-format.md](./content-format.md)), la valida con los schemas de RB-2, calcula un plan y, con
+`--commit`, sube los MP3 a Vercel Blob y hace upsert en la DB en el orden lugares → guías → rutas. Por
+defecto es un **dry-run**: no escribe nada.
 
-## Flujo completo
+## Flujo
 
-1. Generar el contenido con ChatGPT usando la plantilla de [content-prompt.md](./content-prompt.md) y
-   dejar los archivos en `content/places/<slug>/` (`place.json`, `guide.es.json`) y `content/routes/`.
-2. `pnpm test` valida todo `content/` (errores como `archivo › campo: mensaje`).
-3. Generar el audio con `pnpm tts:kokoro` ([tts.md](./tts.md)): `audio-long.mp3` y, opcional, `audio-short.mp3` en la
-   carpeta del lugar. Declararlos en la guía: `"audio": { "long": "audio-long.mp3" }`.
-   Los puntos internos de un sitio (#53) van en `content/places/<slug>/stops/<punto>/guide.es.json`; el
-   importador los lee y su audio (`audio-long.mp3`) vive en la carpeta del punto. Un punto renombrado deja
-   su guía antigua como huérfana con el mismo orden: el importador nunca borra, y el desempate al leer es
-   por título.
-4. Revisar el plan: `pnpm content-import --email <yo>`.
-5. Escribir: `pnpm content-import --email <yo> --commit`.
+1. Preparar la carpeta (formato en [content-format.md](./content-format.md)) en, p. ej.,
+   `~/rumbo-import/<lote>/`. Los puntos internos de un sitio (#53) van en
+   `places/<slug>/stops/<punto>/guide.es.json`. Un punto renombrado deja su guía antigua como huérfana
+   con el mismo orden: el importador nunca borra, y el desempate al leer es por título.
+2. Revisar el plan: `pnpm content-import --email <yo> --dir ~/rumbo-import/<lote>`.
+3. Escribir: `pnpm content-import --email <yo> --dir ~/rumbo-import/<lote> --commit`.
+4. Los audios se generan después con `pnpm content-worker audio --missing --commit`. Los MP3 que haya en
+   la carpeta (`audio-long.mp3`, `audio-short.mp3`, declarados en la guía) también se suben.
+
+`--dir` es obligatorio y la carpeta debe estar **fuera del repo** (el CLI sale con código 2 si no).
 
 Requiere `DATABASE_URL` (o `DATABASE_URL_UNPOOLED`, que tiene prioridad) en el entorno o en
 `.env.local` (`vercel env pull .env.local`), y `BLOB_READ_WRITE_TOKEN` solo si hay audios por subir.
@@ -28,7 +29,7 @@ sesión una vez en la app). Nunca se lee un `userId` del contenido.
 | Flag | Efecto |
 |---|---|
 | `--email <email>` | Usuario dueño de los datos (obligatorio) |
-| `--dir <ruta>` | Carpeta de contenido (por defecto `content`) |
+| `--dir <ruta>` | Carpeta de contenido, fuera del repo (obligatorio) |
 | `--only <slug>` | Solo ese lugar, guía o ruta y sus dependencias (lugar: él y sus guías; guía: ella y su lugar; ruta: ella, rutas hijas, sus lugares y sus guías). Con `--only` no se listan huérfanos |
 | `--commit` | Escribe en la DB y sube audios |
 | `--skip-audio` | No lee ni sube MP3 (solo texto) |
@@ -64,7 +65,7 @@ no se escribe nada (ni con `--commit`).
 |---|---|
 | 0 | Correcto (dry-run o commit) |
 | 1 | Contenido inválido, `stale` o conflicto de plan |
-| 2 | Argumentos o configuración (falta `DATABASE_URL`, falta `BLOB_READ_WRITE_TOKEN` con audios por subir, `--only` desconocido) |
+| 2 | Argumentos o configuración (falta `--dir`, carpeta dentro del repo, falta `DATABASE_URL`, falta `BLOB_READ_WRITE_TOKEN` con audios por subir, `--only` desconocido) |
 | 3 | No existe el usuario con ese email |
 | 4 | Error al escribir (DB o Blob) durante `--commit` |
 
@@ -98,13 +99,15 @@ docker exec -i $C psql -U postgres -c "alter table neon_auth.\"user\" add column
 export DATABASE_URL="postgres://postgres:pg@localhost:$P/postgres"
 export DATABASE_URL_UNPOOLED="$DATABASE_URL"
 pnpm db:migrate                                       # aplica todas las migraciones
-pnpm content-import --email yo@example.com            # dry-run
-pnpm content-import --email yo@example.com --commit   # escribe
+D=$(mktemp -d)   # llénala según content-format.md; para pruebas rápidas (Node 24):
+node --experimental-strip-types -e "import('./src/lib/fixtures/synthetic-content.ts').then(m => m.writeSyntheticContent(process.argv[1]))" "$D"
+pnpm content-import --email yo@example.com --dir "$D"            # dry-run
+pnpm content-import --email yo@example.com --dir "$D" --commit   # escribe
 docker rm -f $C
 ```
 
 ## Qué no hace
 
-- No borra lugares, guías, rutas ni audios (los que están en la DB y no en `content/` solo se listan).
+- No borra lugares, guías, rutas ni audios (los que están en la DB y no en la carpeta importada solo se listan).
 - No importa viajes ni visitas.
 - No limpia blobs antiguos que queden sin referencia al regenerar un audio.

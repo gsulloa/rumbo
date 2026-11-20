@@ -1,20 +1,25 @@
 # Formato de contenido (RB-2)
 
-Contrato del contenido que se genera fuera de la app (texto con ChatGPT, audio con TTS local) y que
-importa el CLI de RB-3. Los schemas viven en `src/lib/content/` (zod puro, sin DB ni Node).
+Contrato del JSON de lugares, audioguías y rutas. Lo produce el agente de contenido
+(`.claude/prompts/content-agent.md`) y lo aplica `pnpm content-worker apply-guide` (guías sueltas), o lo
+importa en bloque `pnpm content-import --dir <carpeta>`. Los schemas viven en `src/lib/content/` (zod puro,
+sin DB ni Node). El repo no contiene contenido: la DB es la única fuente.
 
-## Estructura de carpetas
+## Estructura de una carpeta de importación (`content-import --dir`)
 
 ```text
-content/
+<dir>/
   places/<slug>/place.json        # lugar (obligatorio)
   places/<slug>/guide.es.json     # audioguía en español (opcional)
-  places/<slug>/audio-long.mp3    # no se commitea (.gitignore)
-  places/<slug>/audio-short.mp3   # no se commitea (.gitignore)
+  places/<slug>/audio-long.mp3    # opcional; no se commitea
+  places/<slug>/audio-short.mp3   # opcional; no se commitea
   places/<slug>/stops/<punto>/guide.es.json  # punto interno con guía propia (opcional, #53)
-  places/<slug>/stops/<punto>/audio-long.mp3 # no se commitea (.gitignore)
+  places/<slug>/stops/<punto>/audio-long.mp3 # opcional; no se commitea
   routes/<slug>.json              # ruta
 ```
+
+Con el worker, cada guía es un archivo suelto en `$RUMBO_WORKER_DIR/guides/`; el slug (`<lugar>-es` o
+`<lugar>-<punto>-es`) y `stop` determinan si es guía general o punto.
 
 Los objetos son **estrictos**: una clave desconocida es un error (atrapa typos como
 `estimatedVisitMinute`). Todos los archivos llevan `"schemaVersion": 1`.
@@ -107,11 +112,11 @@ ruta que no contiene rutas) y sin ciclos (incluida la autorreferencia).
 - `contentHash` = sha256 (hex) del JSON canónico de la guía sin `audio` (claves ordenadas; incluye por tanto `title`, `sources` y `metadata`); detecta
   cualquier cambio de texto.
 
-## Qué hará RB-3 (contrato esperado)
+## Qué hace la importación (RB-3)
 
 - Lugar nuevo: insert. Lugar existente (mismo slug): update de campos, `id` intacto.
 - Guía con `contentHash` distinto: update de texto. El choque `invalid` (dos guías del mismo lugar e idioma) es solo entre guías generales; los puntos internos conviven con ella.
-- `contentVersion` mayor y MP3 presentes: sube audio y reemplaza `guide_audios`.
+- `contentVersion` mayor y MP3 presentes en la carpeta de importación: sube audio y reemplaza `guide_audios`.
 - Ruta: upsert por slug y reemplazo de ítems.
 - **Nunca borra** lugares, guías, rutas ni visitas (archivo eliminado ≠ borrado).
 - Dry-run por defecto; `--commit` para escribir.
@@ -123,5 +128,6 @@ ruta que no contiene rutas) y sin ciclos (incluida la autorreferencia).
 
 ## Validar a mano
 
-Deja los archivos en `content/` y corre `pnpm test`: el test del seed valida todo `content/` y los
-errores salen como `archivo › campo: mensaje`.
+`pnpm content-worker apply-guide <archivo.json>` (dry-run) valida una guía contra el schema y contra la
+DB. `pnpm content-import --dir <carpeta> --email <yo>` (dry-run) valida una carpeta completa. Los errores
+salen como `archivo › campo: mensaje`.
