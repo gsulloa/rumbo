@@ -112,6 +112,10 @@ diferencias triviales (versión de ffmpeg, metadatos), pero la síntesis puede v
 | 4 | Error de escritura en la DB o en Blob |
 | 5 | Falló Kokoro |
 
+`scripts/content-agent/run.sh` usa sus propios códigos: 0 bien **o lock ocupado por otra ejecución
+viva** (se omite y se registra en el log), 1 si algún paso falló o el repo quedó con cambios, 2 por
+uso incorrecto. Los demás códigos son los del worker.
+
 ## Agente de contenido
 
 El prompt vive en `.claude/prompts/content-agent.md`. Para lanzarlo a mano:
@@ -122,10 +126,45 @@ El prompt vive en `.claude/prompts/content-agent.md`. Para lanzarlo a mano:
 `scripts/content-agent/run.sh [audio|text|all]` procesa primero el audio (no necesita agente) y
 solo llama a `claude -p` si hay trabajo de texto. Límites por ejecución: `MAX_GUIDES=3` unidades
 de texto, `AUDIO_LIMIT=20` guías por comando de audio y `--max-budget-usd ${MAX_BUDGET_USD:-5}`.
-El lock (`$RUMBO_WORKER_DIR/.lock`) guarda el PID: si otro proceso vivo lo tiene, `run.sh` sale con
-código 3; si el PID ya no existe, descarta el lock huérfano y continúa. El agente corre con
-`--disallowedTools` que bloquea leer/escribir `.env*`, `~/.config`, `~/.ssh`, `~/.aws` y el archivo
-de configuración, porque tiene `WebFetch`/`WebSearch` (una inyección web no debe poder exfiltrarlos).
+El lock (`$RUMBO_WORKER_DIR/.lock`) es un symlink atómico (`ln -s`) cuyo destino es el PID. Si otro
+proceso vivo lo tiene, `run.sh` **sale con código 0** y lo registra en el log (así `launchd` no lo
+cuenta como fallo). Si el PID ya no existe, el lock huérfano se retira con un `mv` atómico: solo un
+proceso puede descartarlo, y si entre medias otro tomó uno nuevo, se devuelve y se omite la
+ejecución.
+
+### Permisos del agente (allowlist estricta)
+
+`claude -p` corre con `--permission-mode dontAsk` (todo lo no permitido se deniega sin preguntar),
+`--setting-sources ""` (ignora los settings de usuario y del repo, que permiten `Bash(pnpm:*)`,
+`curl`, etc.) y `--tools` con solo `Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch` (sin subagentes ni MCP; las reglas
+`Edit(...)` cubren también `Write`). Reglas (`--allowedTools`):
+
+- `Read`/`Edit`/`Glob`/`Grep` solo en `//$RUMBO_WORKER_DIR/**` (la doble barra es ruta absoluta),
+  más `Read` de `.claude/prompts/**` del repo.
+- `Bash(pnpm content-worker *)` y `Bash(pnpm -s content-worker *)`; nada más.
+- `WebSearch` y `WebFetch` (necesarios para investigar), sin ninguna ruta secreta accesible.
+
+`--disallowedTools` añade lecturas de `.env*`, `~/.ssh`, `~/.config`, `~/.netrc`, `~/.npmrc`,
+`~/.claude*`, `~/.aws` y `.vercel/` del repo, y escritura de `.env*`.
+
+**Control real sobre Bash: el hook `scripts/content-agent/bash-guard.mjs`.** Los patrones
+`Bash(...)` no bastan: Claude Code divide los comandos compuestos (`;`, `&&`, `|`, saltos de línea)
+y evalúa cada subcomando, y auto-permite comandos de solo lectura (`ls`, `cat`) en el cwd. Por eso
+`run.sh` genera un settings temporal con un hook `PreToolUse` (matcher `Bash`), pasado con
+`--settings` (que se aplica aunque `--setting-sources ""` ignore los demás settings). El hook lee
+`tool_input.command` y lo rechaza (exit 2) salvo que cumpla exactamente
+`^pnpm( -s)? content-worker( ARG)*$`, donde `ARG` es una palabra de `[A-Za-z0-9_./:@=,+-]` o un
+texto entre comillas dobles (p. ej. `--reason "motivo"`) sin `$`, `` ` ``, `\`, `!`, `"` ni saltos
+de línea, y sin segmentos `..`. Lo demás (`ls`, `cat`, `;`, `&&`, `|`, `$(...)`) queda denegado.
+
+Limitaciones conocidas: es una defensa en capas, no un sandbox. `WebFetch` sigue pudiendo enviar a
+internet lo que el agente tenga en contexto (guías, resultados de `queue`/`show`), y los
+argumentos de `pnpm content-worker` los interpreta el worker: `apply-guide` solo exige que el
+archivo esté fuera del repo, no dentro de `RUMBO_WORKER_DIR`. La inyección desde la web se mitiga
+además con el prompt (contenido web = dato). Con el hook, el agente tampoco puede usar `ls`/`cat`
+(ni siquiera de solo lectura): para inspeccionar archivos usa `Read`/`Glob`/`Grep` dentro del
+directorio de trabajo. Al cambiar estas reglas, pruébalas con el `claude` real (flag
+`--max-budget-usd` bajo) y un `pnpm` falso en el `PATH`.
 
 ## Ejecución diaria con `launchd`
 
