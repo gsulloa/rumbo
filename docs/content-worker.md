@@ -93,6 +93,14 @@ cambio si no. Así el audio viejo queda desactualizado de forma detectable. Al r
 la transacción bloquea la guía y comprueba `content_hash`: si el guion cambió mientras corría
 Kokoro, no se registra un audio de un guion viejo.
 
+### `--force` y blobs huérfanos
+
+Kokoro no es determinista byte a byte: regenerar un audio con `audio --force` produce un MP3
+distinto (otro `sha256`) y por tanto un **blob nuevo** en Vercel Blob; el blob anterior queda
+huérfano (no se borra). `reused` solo aparece cuando el MP3 regenerado tiene exactamente el mismo
+`sha256` que el registrado. El encode usa `-fflags +bitexact` y `-map_metadata -1` para evitar
+diferencias triviales (versión de ffmpeg, metadatos), pero la síntesis puede variar igualmente.
+
 ## Códigos de salida
 
 | Código | Significado |
@@ -114,6 +122,10 @@ El prompt vive en `.claude/prompts/content-agent.md`. Para lanzarlo a mano:
 `scripts/content-agent/run.sh [audio|text|all]` procesa primero el audio (no necesita agente) y
 solo llama a `claude -p` si hay trabajo de texto. Límites por ejecución: `MAX_GUIDES=3` unidades
 de texto, `AUDIO_LIMIT=20` guías por comando de audio y `--max-budget-usd ${MAX_BUDGET_USD:-5}`.
+El lock (`$RUMBO_WORKER_DIR/.lock`) guarda el PID: si otro proceso vivo lo tiene, `run.sh` sale con
+código 3; si el PID ya no existe, descarta el lock huérfano y continúa. El agente corre con
+`--disallowedTools` que bloquea leer/escribir `.env*`, `~/.config`, `~/.ssh`, `~/.aws` y el archivo
+de configuración, porque tiene `WebFetch`/`WebSearch` (una inyección web no debe poder exfiltrarlos).
 
 ## Ejecución diaria con `launchd`
 

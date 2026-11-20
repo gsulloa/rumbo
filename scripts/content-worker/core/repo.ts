@@ -1,6 +1,7 @@
 // Todas las queries reciben `userId` resuelto desde --email/RUMBO_OWNER_EMAIL; nunca del contenido ni de una solicitud.
 import { and, asc, eq, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import {
+  type AudioVariant,
   contentRequests,
   guideAudios,
   guides,
@@ -10,7 +11,6 @@ import {
 import type { GuideContent } from "../../../src/lib/content/guide-content.ts";
 import type { ScriptDb } from "../../content-import/core/db.ts";
 import type { Tx } from "../../content-import/core/repo.ts";
-import { audioJobsFor } from "./audio-needs.ts";
 import type {
   GuideAudioRow,
   QueuePlace,
@@ -190,13 +190,48 @@ export async function listPlacesWithoutGuide(
   return rows.map((r) => toQueuePlace(r as PlaceRow));
 }
 
+/**
+ * Misma regla que `audioJobsFor` sin `force`: la variante hace falta si existe su guion
+ * (`short` solo en guías generales con texto) y no hay audio con `contentVersion >= guía`.
+ */
+function variantNeedsAudio(db: ScriptDb, variant: "long" | "short") {
+  const missing = notExists(
+    db
+      .select({ one: sql`1` })
+      .from(guideAudios)
+      .where(
+        and(
+          eq(guideAudios.guideId, guides.id),
+          eq(guideAudios.variant, variant),
+          sql`${guideAudios.contentVersion} >= ${guides.contentVersion}`,
+        ),
+      ),
+  );
+  if (variant === "long") return missing;
+  return and(
+    isNull(guides.stopPosition),
+    sql`coalesce(${guides.scriptShort}, '') ~ '\S'`,
+    missing,
+  )!;
+}
+
 export async function listGuideAudioRows(
   db: ScriptDb,
   userId: string,
-  filter: { guideIds?: string[]; guideSlug?: string; placeSlug?: string },
+  filter: {
+    guideIds?: string[];
+    guideSlug?: string;
+    placeSlug?: string;
+    /** Solo guías con alguna variante sin audio al día (filtrado en SQL). */
+    needingAudio?: boolean;
+    limit?: number;
+  },
 ): Promise<GuideAudioRow[]> {
   if (filter.guideIds && filter.guideIds.length === 0) return [];
   const conditions = [eq(guides.userId, userId), eq(places.userId, userId)];
+  if (filter.needingAudio) {
+    conditions.push(or(variantNeedsAudio(db, "long"), variantNeedsAudio(db, "short"))!);
+  }
   if (filter.guideIds) conditions.push(inArray(guides.id, filter.guideIds));
   if (filter.guideSlug) conditions.push(eq(guides.slug, filter.guideSlug));
   if (filter.placeSlug) conditions.push(eq(places.slug, filter.placeSlug));
@@ -217,7 +252,8 @@ export async function listGuideAudioRows(
     .from(guides)
     .innerJoin(places, eq(places.id, guides.placeId))
     .where(and(...conditions))
-    .orderBy(asc(places.slug), sql`${guides.stopPosition} asc nulls first`, asc(guides.slug));
+    .orderBy(asc(places.slug), sql`${guides.stopPosition} asc nulls first`, asc(guides.slug))
+    .limit(filter.limit ?? 100000);
   if (guideRows.length === 0) return [];
 
   const audioRows = await db
@@ -251,6 +287,66 @@ export async function listGuideAudioRows(
     byGuide.set(a.guideId, list);
   }
   return guideRows.map((g) => ({ ...g, audios: byGuide.get(g.guideId) ?? [] }));
+}
+
+export type GuideNeedingAudio = {
+  guideSlug: string;
+  placeSlug: string;
+  title: string;
+  stopPosition: number | null;
+  contentVersion: number;
+  missing: AudioVariant[];
+};
+
+/** Resumen ligero (sin guiones) de las guías con audio pendiente; el filtro corre en SQL. */
+export async function listGuidesNeedingAudio(
+  db: ScriptDb,
+  userId: string,
+  opts: { limit?: number } = {},
+): Promise<GuideNeedingAudio[]> {
+  const longNeeds = variantNeedsAudio(db, "long");
+  const shortNeeds = variantNeedsAudio(db, "short");
+  const rows = await db
+    .select({
+      guideSlug: guides.slug,
+      placeSlug: places.slug,
+      title: guides.title,
+      stopPosition: guides.stopPosition,
+      contentVersion: guides.contentVersion,
+      longNeeded: sql<boolean>`${longNeeds}`,
+      shortNeeded: sql<boolean>`${shortNeeds}`,
+    })
+    .from(guides)
+    .innerJoin(places, eq(places.id, guides.placeId))
+    .where(and(eq(guides.userId, userId), eq(places.userId, userId), or(longNeeds, shortNeeds)))
+    .orderBy(asc(places.slug), sql`${guides.stopPosition} asc nulls first`, asc(guides.slug))
+    .limit(opts.limit ?? 100000);
+  return rows.map((r) => ({
+    guideSlug: r.guideSlug,
+    placeSlug: r.placeSlug,
+    title: r.title,
+    stopPosition: r.stopPosition,
+    contentVersion: r.contentVersion,
+    missing: [
+      ...(r.longNeeded ? (["long"] as const) : []),
+      ...(r.shortNeeded ? (["short"] as const) : []),
+    ],
+  }));
+}
+
+export async function countGuidesNeedingAudio(db: ScriptDb, userId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(guides)
+    .innerJoin(places, eq(places.id, guides.placeId))
+    .where(
+      and(
+        eq(guides.userId, userId),
+        eq(places.userId, userId),
+        or(variantNeedsAudio(db, "long"), variantNeedsAudio(db, "short")),
+      ),
+    );
+  return row.n;
 }
 
 export type ShowGuide = {
@@ -421,8 +517,7 @@ export async function loadStats(db: ScriptDb, userId: string): Promise<WorkerSta
   };
   for (const row of reqRows) requests[row.status] = row.n;
 
-  const rows = await listGuideAudioRows(db, userId, {});
-  const withoutCurrentAudio = rows.filter((row) => audioJobsFor(row, { force: false }).length > 0).length;
+  const withoutCurrentAudio = await countGuidesNeedingAudio(db, userId);
 
   return {
     places: p,

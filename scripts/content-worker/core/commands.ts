@@ -10,6 +10,7 @@ import { commitGuideApply } from "./apply-commit.ts";
 import { planGuideApply, readGuideFiles } from "./apply.ts";
 import { generateAndStore, type AudioPlanEntry, type Uploader } from "./audio-run.ts";
 import { audioJobsFor } from "./audio-needs.ts";
+import { assertOutsideRepo } from "./workdir.ts";
 import { renderApplyPlan, renderAudioOutcomes, renderAudioPlan } from "./render.ts";
 import {
   claimRequest,
@@ -18,6 +19,7 @@ import {
   getPlaceForShow,
   getRequest,
   listGuideAudioRows,
+  listGuidesNeedingAudio,
   listOpenRequests,
   listPlacesWithoutGuide,
   loadStats,
@@ -68,18 +70,14 @@ export async function runQueue(ctx: WorkerContext, cmd: Command<"queue">): Promi
       ? await listPlacesWithoutGuide(db, userId, { limit })
       : [];
     const guidesNeedingAudio = cmd.backfill
-      ? (await listGuideAudioRows(db, userId, {}))
-          .map((row) => ({ row, jobs: audioJobsFor(row, { force: false }) }))
-          .filter((x) => x.jobs.length > 0)
-          .slice(0, limit)
-          .map(({ row, jobs }) => ({
-            slug: row.guideSlug,
-            placeSlug: row.placeSlug,
-            title: row.title,
-            stopPosition: row.stopPosition,
-            contentVersion: row.contentVersion,
-            missing: jobs.map((j) => j.variant),
-          }))
+      ? (await listGuidesNeedingAudio(db, userId, { limit })).map((g) => ({
+          slug: g.guideSlug,
+          placeSlug: g.placeSlug,
+          title: g.title,
+          stopPosition: g.stopPosition,
+          contentVersion: g.contentVersion,
+          missing: g.missing,
+        }))
       : [];
 
     if (cmd.count === "text") {
@@ -235,18 +233,40 @@ async function executeAudio(
     ctx.log(renderAudioPlan(entries));
     return 0;
   }
-  const { outcomes, failedTts, failedWrite } = await generateAndStore({
-    url: ctx.url,
-    userId: opts.userId,
-    entries,
-    workDir: ctx.workDir,
-    previewDir: opts.previewDir,
-    voice: opts.voice,
-    device: opts.device,
-    blobToken: ctx.blobToken,
-    log: ctx.log,
-    upload: ctx.upload,
-  });
+  let result: Awaited<ReturnType<typeof generateAndStore>>;
+  try {
+    result = await generateAndStore({
+      url: ctx.url,
+      userId: opts.userId,
+      entries,
+      workDir: ctx.workDir,
+      previewDir: opts.previewDir,
+      voice: opts.voice,
+      device: opts.device,
+      blobToken: ctx.blobToken,
+      log: ctx.log,
+      upload: ctx.upload,
+    });
+  } catch (err) {
+    // Kokoro no arrancó (p. ej. falta `uv`): las solicitudes ya reclamadas no deben quedar in_progress.
+    const reason = errorText(err);
+    console.error(`Error: ${reason}`);
+    const requestIds = [...new Set(entries.flatMap((e) => e.requestIds))];
+    if (opts.commit && requestIds.length > 0) {
+      const { db, close } = connectScriptDb(ctx.url);
+      try {
+        await db.transaction(async (tx) => {
+          for (const id of requestIds) await failRequest(tx, opts.userId, id, reason);
+        });
+      } catch (e) {
+        ctx.log(`No se pudo marcar la solicitud como failed: ${errorText(e)}`);
+      } finally {
+        await close();
+      }
+    }
+    return 5;
+  }
+  const { outcomes, failedTts, failedWrite } = result;
   ctx.log(renderAudioOutcomes(outcomes));
   if (failedWrite) return 4;
   if (failedTts) return 5;
@@ -256,6 +276,14 @@ async function executeAudio(
 const MISSING_TOKEN = "Falta BLOB_READ_WRITE_TOKEN (vercel env pull .env.local)";
 
 export async function runAudio(ctx: WorkerContext, cmd: Command<"audio">): Promise<number> {
+  if (cmd.previewDir) {
+    try {
+      assertOutsideRepo(cmd.previewDir, ctx.repoRoot);
+    } catch {
+      console.error(`Error: --preview-dir debe estar fuera del repo: ${cmd.previewDir}`);
+      return 2;
+    }
+  }
   type Prepared = { entries: AudioPlanEntry[]; userId: string };
   const prepared = await withUser<Prepared | number>(ctx, cmd.email, async (db, userId) => {
     let rows;
@@ -284,7 +312,9 @@ export async function runAudio(ctx: WorkerContext, cmd: Command<"audio">): Promi
         return 2;
       }
     } else {
-      rows = await listGuideAudioRows(db, userId, {});
+      rows = cmd.missing && !cmd.force
+        ? await listGuideAudioRows(db, userId, { needingAudio: true, limit: cmd.limit })
+        : await listGuideAudioRows(db, userId, {});
     }
 
     const withJobs = rows

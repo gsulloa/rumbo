@@ -48,7 +48,7 @@ MODEL_REPO = "hexgrad/Kokoro-82M"
 LANG_CODE = "e"
 SAMPLE_RATE = 24000
 # Súbelo si cambian los parámetros de ffmpeg o el silencio (invalida los sidecars).
-PIPELINE_VERSION = 1
+PIPELINE_VERSION = 2
 PARAGRAPH_PAUSE_S = 0.5
 LEAD_SILENCE_S = 0.2
 
@@ -78,6 +78,9 @@ FFMPEG_ARGS = [
     "-codec:a", "libmp3lame",
     "-b:a", "64k",
     "-id3v2_version", "3",
+    "-map_metadata", "-1",
+    "-fflags", "+bitexact",
+    "-flags:a", "+bitexact",
 ]
 
 VARIANTS = ("long", "short")

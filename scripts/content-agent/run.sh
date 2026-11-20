@@ -14,8 +14,18 @@ export RUMBO_OWNER_EMAIL
 export RUMBO_WORKER_DIR="${RUMBO_WORKER_DIR:-$HOME/.cache/rumbo-worker}"
 mkdir -p "$RUMBO_WORKER_DIR/guides"
 LOCK="$RUMBO_WORKER_DIR/.lock"
-if ! mkdir "$LOCK" 2>/dev/null; then echo "Otra ejecución en curso ($LOCK)"; exit 0; fi
-trap 'rmdir "$LOCK"' EXIT
+if ! mkdir "$LOCK" 2>/dev/null; then
+  OLD_PID="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+    echo "Otra ejecución en curso (pid $OLD_PID, $LOCK)" >&2
+    exit 3
+  fi
+  echo "aviso: se descarta el lock huérfano ($LOCK, pid ${OLD_PID:-desconocido})" >&2
+  rm -rf "$LOCK"
+  mkdir "$LOCK" || { echo "No se pudo tomar el lock $LOCK" >&2; exit 3; }
+fi
+echo "$$" > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 echo "== $(date -u +%FT%TZ) content-agent $MODE (rama $BRANCH) =="
 [ "$BRANCH" = "main" ] || echo "aviso: el worker corre desde la rama $BRANCH, no desde main"
@@ -32,6 +42,7 @@ if [ "$MODE" != "audio" ]; then
 Parámetros de esta ejecución: MAX_GUIDES=${MAX_GUIDES:-3}. RUMBO_WORKER_DIR=$RUMBO_WORKER_DIR. Fecha: $(date +%F)." \
       --permission-mode dontAsk \
       --allowedTools "Bash(pnpm content-worker *),Bash(pnpm -s content-worker *),Read,Write(/$RUMBO_WORKER_DIR/**),Edit(/$RUMBO_WORKER_DIR/**),WebSearch,WebFetch" \
+      --disallowedTools "Read(./.env*),Read(**/.env*),Read(/$CONFIG),Read(~/.config/**),Read(~/.ssh/**),Read(~/.aws/**),Read(~/.gnupg/**),Edit(./.env*),Edit(~/.config/**),Write(./.env*),Write(~/.config/**),Bash(cat *),Bash(env),Bash(printenv *),Bash(printenv)" \
       --add-dir "$RUMBO_WORKER_DIR" \
       --max-budget-usd "${MAX_BUDGET_USD:-5}" \
       ${CLAUDE_MODEL:+--model "$CLAUDE_MODEL"} || status=$?
