@@ -44,6 +44,7 @@ export type DbGuide = {
   sources: PlaceSource[];
   contentVersion: number;
   contentHash: string;
+  stopPosition: number | null;
 };
 export type DbAudio = { guideId: string; variant: AudioVariant; sha256: string; url: string };
 export type DbRoute = {

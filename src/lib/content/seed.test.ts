@@ -38,6 +38,15 @@ const places = placeDirs.map((d) => readJson(`places/${d}/place.json`));
 const guides = placeDirs
   .filter((d) => existsSync(`${root}places/${d}/guide.es.json`))
   .map((d) => readJson(`places/${d}/guide.es.json`));
+for (const d of placeDirs) {
+  if (!existsSync(`${root}places/${d}/stops`)) continue;
+  const stopDirs = readdirSync(`${root}places/${d}/stops`, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
+  for (const s of stopDirs) guides.push(readJson(`places/${d}/stops/${s}/guide.es.json`));
+}
+const hasStop = (g: { data: unknown }) => (g.data as { stop?: unknown }).stop !== undefined;
 const routes = readdirSync(`${root}routes`)
   .filter((f) => f.endsWith(".json"))
   .sort()
@@ -51,7 +60,7 @@ test("el seed valida completo", () => {
 
 test("seed: lugares con guía", () => {
   assert.ok(places.length >= 10);
-  assert.equal(guides.length, places.length);
+  assert.equal(guides.filter((g) => !hasStop(g)).length, places.length);
 });
 
 test("seed: entre 80 y 120 lugares", () => {
@@ -111,10 +120,35 @@ test("#52: guías nuevas con el estándar de la issue", () => {
   }
 });
 
+test("#53: puntos internos con el estándar de la issue", () => {
+  assert.ok(result.ok);
+  if (!result.ok) return;
+  const stops = result.guides.filter((g) => g.stop);
+  for (const g of stops) {
+    assert.ok(g.metadata.generatedBy.includes("revisado #53"), `${g.slug}: falta «revisado #53»`);
+    const long = countWords(g.script.long);
+    assert.ok(long >= 150 && long <= 300, `${g.slug}: script.long tiene ${long} palabras`);
+    assert.ok(g.script.short === undefined, `${g.slug}: no debe llevar script.short`);
+    assert.ok(g.audio === undefined, `${g.slug}: no debe declarar audio`);
+    assert.ok(g.sources.length >= 2, `${g.slug}: ${g.sources.length} fuentes (mínimo 2)`);
+    assert.ok(!/\d/.test(g.script.long), `${g.slug}: el script contiene dígitos`);
+    assert.ok(
+      g.body.includes("## Notas") && g.body.includes("Revisado ("),
+      `${g.slug}: el body no tiene ## Notas con «Revisado (»`,
+    );
+  }
+  const lonja = stops
+    .filter((g) => g.placeSlug === "lonja-de-la-seda")
+    .map((g) => g.stop?.order)
+    .sort();
+  assert.deepEqual(lonja, [1, 2, 3, 4, 5]);
+});
+
 test("seed: script.long entre 300 y 550 palabras", () => {
   assert.ok(result.ok);
   if (!result.ok) return;
   for (const g of result.guides) {
+    if (g.stop) continue;
     const n = countWords(g.script.long);
     assert.ok(n >= 300 && n <= 550, `${g.slug}: ${n} palabras`);
   }

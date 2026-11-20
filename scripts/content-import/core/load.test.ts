@@ -8,10 +8,10 @@ import { loadContent } from "./load.ts";
 const SLUG = "plaza-redonda";
 
 /** Copia mínima: solo un lugar con su guía (sin rutas). */
-async function tempContent(): Promise<string> {
+async function tempContent(slug = SLUG): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "rb3-load-"));
   // Sin MP3 ni sidecars: pueden existir localmente (están en .gitignore).
-  await cp(join("content", "places", SLUG), join(dir, "places", SLUG), {
+  await cp(join("content", "places", slug), join(dir, "places", slug), {
     recursive: true,
     filter: (src) => !/\.(mp3|wav|tts\.json)$/i.test(src),
   });
@@ -30,7 +30,8 @@ describe("loadContent", () => {
     assert.ok(r.ok);
     if (!r.ok) return;
     assert.ok(r.content.places.length >= 12);
-    assert.equal(r.content.guides.length, r.content.places.length);
+    assert.equal(r.content.guides.filter((g) => !g.stop).length, r.content.places.length);
+    assert.ok(r.content.guides.filter((g) => g.stop).length >= 5);
     assert.ok(r.content.routes.length >= 2);
     assert.equal(r.content.guideHashes.size, r.content.guides.length);
     // Solo las 12 guías originales declaran audio.long y audio.short (los MP3 no se commitean); las de #52 son solo texto.
@@ -87,6 +88,28 @@ describe("loadContent", () => {
       const skipped = await loadContent(dir, { skipAudio: true });
       assert.ok(skipped.ok);
       if (skipped.ok) assert.equal(skipped.content.audio.length, 0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("audio de un punto interno: se busca en stops/<punto>/", async () => {
+    const lonja = "lonja-de-la-seda";
+    const stop = "torre-y-capilla";
+    const dir = await tempContent(lonja);
+    try {
+      const folder = join(dir, "places", lonja, "stops", stop);
+      await editJson(join(folder, "guide.es.json"), (o) => {
+        o.audio = { long: "audio-long.mp3" };
+      });
+      await writeFile(join(folder, "audio-long.mp3"), Buffer.from([1, 2, 3]));
+
+      const r = await loadContent(dir, { skipAudio: false });
+      assert.ok(r.ok);
+      if (!r.ok) return;
+      const a = r.content.audio.find((x) => x.guideSlug === `${lonja}-${stop}-es`);
+      assert.equal(a?.exists, true);
+      assert.ok(a?.path.includes(`/stops/${stop}/`));
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -64,6 +64,7 @@ export async function loadSnapshot(db: ScriptDb, userId: string): Promise<DbSnap
       sources: guides.sources,
       contentVersion: guides.contentVersion,
       contentHash: guides.contentHash,
+      stopPosition: guides.stopPosition,
     })
     .from(guides)
     .where(eq(guides.userId, userId));
@@ -190,6 +191,7 @@ function guideColumns(v: GuideValues) {
     sources: v.sources,
     contentVersion: v.contentVersion,
     contentHash: v.contentHash,
+    stopPosition: v.stopPosition,
   };
 }
 

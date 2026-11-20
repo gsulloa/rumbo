@@ -56,6 +56,7 @@ export function guideValuesFromContent(g: GuideContent, hash: string): GuideValu
     sources: g.sources,
     contentVersion: g.contentVersion,
     contentHash: hash,
+    stopPosition: g.stop?.order ?? null,
   };
 }
 
@@ -89,7 +90,7 @@ const PLACE_FIELDS = [
 
 const GUIDE_FIELDS = [
   "title", "summary", "body", "scriptLong", "scriptShort", "sources",
-  "contentVersion", "contentHash", "language",
+  "contentVersion", "contentHash", "language", "stopPosition",
 ] as const satisfies readonly (keyof GuideValues)[];
 
 const bySlug = (a: { slug: string }, b: { slug: string }) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
@@ -211,7 +212,13 @@ function planGuides(
     if (!existing) {
       const placeId = placeStep?.existingId ?? null;
       const clash = placeId
-        ? db.guides.find((x) => x.placeId === placeId && x.language === g.language)
+        ? db.guides.find(
+            (x) =>
+              x.placeId === placeId &&
+              x.language === g.language &&
+              values.stopPosition === null &&
+              x.stopPosition === null,
+          )
         : undefined;
       if (clash) {
         steps.push({
@@ -227,7 +234,12 @@ function planGuides(
     const targetPlaceId = placeStep?.existingId ?? null;
     const moveClash = targetPlaceId
       ? db.guides.find(
-          (x) => x.id !== existing.id && x.placeId === targetPlaceId && x.language === g.language,
+          (x) =>
+            x.id !== existing.id &&
+            x.placeId === targetPlaceId &&
+            x.language === g.language &&
+            values.stopPosition === null &&
+            x.stopPosition === null,
         )
       : undefined;
     if (moveClash) {
