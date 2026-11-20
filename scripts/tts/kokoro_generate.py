@@ -54,6 +54,14 @@ RESPELL: dict[str, str] = {
     "Domènech": "Doménec",
     "Goerlich": "Goerlik",
     "Colalucci": "Colalutchi",
+    # Topónimos y nombres valencianos de los guiones de la Comunitat Valenciana: espeak-ng
+    # los lee con fonética española errónea (x como «s» o «j», «ch» final como «tx»).
+    "Xàtiva": "Chátiva",
+    "Xàbia": "Chábia",
+    "Elx": "Elch",
+    "Ifach": "Ifac",
+    "Jaume": "Yáume",
+    "Uixó": "Uichó",
 }
 
 FFMPEG_ARGS = [

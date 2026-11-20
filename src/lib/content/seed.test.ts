@@ -54,6 +54,10 @@ test("seed: lugares con guía", () => {
   assert.equal(guides.length, places.length);
 });
 
+test("seed: entre 80 y 120 lugares", () => {
+  assert.ok(places.length >= 80 && places.length <= 120);
+});
+
 test("seed: rutas con anidamiento", () => {
   assert.ok(routes.length >= 2);
   assert.ok(

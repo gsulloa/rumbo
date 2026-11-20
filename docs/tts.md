@@ -63,7 +63,9 @@ espeak-ng -v es -q -x "Moncey"
 
 Entradas actuales y por qué: `Moncey` (se leía con c suave, «monzei») → `Monsé`; `Domènech` (terminaba en «ch»
 y con acento mal puesto) → `Doménec`; `Goerlich` (terminaba en «ch») → `Goerlik`; `Colalucci` (se leía
-como «colaluzi», no como italiano) → `Colalutchi`. Los guiones además usan las formas castellanas
+como «colaluzi», no como italiano) → `Colalutchi`; `Xàtiva` (se leía «sátiva») → `Chátiva`; `Xàbia`
+(se leía «sábia») → `Chábia`; `Elx` (se leía «elks») → `Elch`; `Ifach` (terminaba en «ch») → `Ifac`; `Jaume`
+(se leía con «j» española) → `Yáume`; `Uixó` (se leía «uiksó») → `Uichó`. Los guiones además usan las formas castellanas
 («Lonja», «Guardia»).
 
 ### Resultados medidos
