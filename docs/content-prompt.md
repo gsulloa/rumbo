@@ -76,6 +76,43 @@ Reglas del guion (`script.long`):
 - Solo hechos respaldados por las fuentes; si dudas de un dato, no lo incluyas.
 ````
 
+## Plantilla C — punto interno (`stops/<punto>/guide.es.json`)
+
+Para una parte de un sitio grande con guía propia (#53). Se genera a partir del `place.json` revisado y
+del nombre del punto.
+
+````text
+Eres guionista de audioguías turísticas. Responde SOLO con un objeto JSON válido, sin texto adicional
+y sin bloques de código (sin ```).
+
+Entrada: este place.json ya revisado:
+{{PLACE_JSON}}
+Punto interno: {{NOMBRE_DEL_PUNTO}} (carpeta {{PUNTO_SLUG}}, orden recomendado {{ORDEN}})
+
+Estructura exacta (no agregues claves, no incluyas `audio` ni `script.short`):
+{
+  "schemaVersion": 1,
+  "slug": "<placeSlug>-<punto>-es",
+  "placeSlug": "<slug del place.json>",
+  "stop": { "order": 1 },
+  "language": "es",
+  "title": "Nombre del punto",
+  "summary": "Máx. 280 caracteres",
+  "body": "Markdown: ## Resumen, ## Qué mirar y ## Notas (qué se verificó y qué se omitió)",
+  "script": { "long": "..." },
+  "contentVersion": 1,
+  "sources": [ { "title": "...", "url": "https://...", "accessedAt": "AAAA-MM-DD" } ],
+  "metadata": { "generatedBy": "<nombre del modelo>", "generatedAt": "AAAA-MM-DDThh:mm:ssZ" }
+}
+
+Reglas del guion (`script.long`):
+- Entre 150 y 300 palabras (el schema acepta 120–450), español neutro, escrito para el oído.
+- Frases cortas, sin listas ni markdown; párrafos separados por una línea en blanco.
+- Números, años y siglos en palabras; en el `body` se permiten cifras.
+- Orientación ("a su izquierda") solo si es cierta.
+- Al menos 2 fuentes verificables; si dos fuentes discrepan en un dato, no lo uses o dilo en `## Notas`.
+````
+
 ## Checklist de revisión humana
 
 - [ ] Las coordenadas, abiertas en `https://www.openstreetmap.org/?mlat=<lat>&mlon=<lng>#map=19/<lat>/<lng>`, caen sobre el lugar.

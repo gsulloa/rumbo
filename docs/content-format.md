@@ -11,6 +11,8 @@ content/
   places/<slug>/guide.es.json     # audioguía en español (opcional)
   places/<slug>/audio-long.mp3    # no se commitea (.gitignore)
   places/<slug>/audio-short.mp3   # no se commitea (.gitignore)
+  places/<slug>/stops/<punto>/guide.es.json  # punto interno con guía propia (opcional, #53)
+  places/<slug>/stops/<punto>/audio-long.mp3 # no se commitea (.gitignore)
   routes/<slug>.json              # ruta
 ```
 
@@ -22,7 +24,7 @@ Los objetos son **estrictos**: una clave desconocida es un error (atrapa typos c
 - `slug`: kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`, máx. 80). **Nunca se renombra**: es el ID estable;
   RB-3 hace upsert por slug, y renombrar crea otro lugar y deja huérfanas visitas y rutas.
 - Slug de guía por convención `<placeSlug>-es` (p. ej. `catedral-de-valencia-es`). Debe ser único y solo
-  puede haber una guía por `(placeSlug, language)`.
+  puede haber una guía **general** por `(placeSlug, language)` (los puntos internos no cuentan).
 - Coordenadas WGS84 en grados decimales (`lat` primero, 6 decimales). `0,0` está prohibido.
 - `osm` sirve para enlazar con un lugar ya agregado desde «Explorar todo».
 - `wikidata` sirve para enlazar con un lugar guardado desde un destacado de Wikipedia.
@@ -58,6 +60,7 @@ Categorías permitidas: `iglesia`, `museo`, `plaza`, `edificio-historico`, `mira
 | `schemaVersion` | `1` | sí | literal | — |
 | `slug` | string | sí | kebab-case, único | `guides.slug` |
 | `placeSlug` | string | sí | debe existir un lugar con ese slug | `guides.place_id` (RB-3 resuelve) |
+| `stop` | `{ order }` | solo en `stops/` | `order` entero 1–99, único por `(placeSlug, language)`; **obligatorio** en `stops/<punto>/` y **prohibido** en la guía general | `guides.stop_position` |
 | `language` | `"es"` | sí | literal | `guides.language` |
 | `title` | string | sí | 1–120 | `guides.title` |
 | `summary` | string | sí | 1–280 | `guides.summary` |
@@ -71,7 +74,17 @@ Categorías permitidas: `iglesia`, `museo`, `plaza`, `edificio-historico`, `mira
 
 La ficha del lugar renderiza `body` como markdown en el servidor; el guion del reproductor se muestra tal cual (texto plano).
 
-`audio` apunta a archivos de la carpeta del lugar. URL, bytes, duración y sha256 los calcula RB-3.
+`audio` apunta a archivos de la carpeta de la guía (la del lugar o la del punto). URL, bytes, duración y sha256 los calcula RB-3.
+
+### Puntos internos (`stops/<punto>/guide.es.json`, #53)
+
+Un sitio grande puede tener partes con guía propia (p. ej. la Sala de Contratación de la Lonja). Cada punto es una guía adicional del mismo lugar; el sitio sigue siendo una sola parada en rutas y viajes. Reglas:
+
+- El slug es `<placeSlug>-<punto>-<idioma>` (p. ej. `lonja-de-la-seda-torre-y-capilla-es`), con `<punto>` igual al nombre de la carpeta.
+- `script.long` de 120–450 palabras (objetivo 150–300), sin `script.short`; solo `audio.long` (`audio-long.mp3` en la carpeta del punto).
+- Los órdenes (`stop.order`) no se repiten dentro de un lugar e idioma. El `title` del punto es el que se muestra.
+- La guía general no lleva `stop`. Un punto sin audio declarado se muestra como «Audio pendiente».
+- Los puntos no tienen coordenadas en este corte.
 
 ## Ruta (`routes/<slug>.json`)
 
@@ -97,7 +110,7 @@ ruta que no contiene rutas) y sin ciclos (incluida la autorreferencia).
 ## Qué hará RB-3 (contrato esperado)
 
 - Lugar nuevo: insert. Lugar existente (mismo slug): update de campos, `id` intacto.
-- Guía con `contentHash` distinto: update de texto.
+- Guía con `contentHash` distinto: update de texto. El choque `invalid` (dos guías del mismo lugar e idioma) es solo entre guías generales; los puntos internos conviven con ella.
 - `contentVersion` mayor y MP3 presentes: sube audio y reemplaza `guide_audios`.
 - Ruta: upsert por slug y reemplazo de ítems.
 - **Nunca borra** lugares, guías, rutas ni visitas (archivo eliminado ≠ borrado).
