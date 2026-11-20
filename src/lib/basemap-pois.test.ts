@@ -100,3 +100,16 @@ test("mergeOsmPois", () => {
   assert.equal(m[0].category, "museo");
   assert.equal(m[1].osmId, 2);
 });
+
+test("parseBasemapPois prioriza cercanía al centro", () => {
+  const r = parseBasemapPois(
+    snap([
+      feat(101, { lng: -0.399, lat: 39.401 }, { rank: 1 }),
+      feat(111, { lng: -0.351, lat: 39.451 }, { rank: 9 }),
+      feat(121, { lng: -0.36, lat: 39.46 }, { rank: 5 }),
+    ]),
+    2,
+  );
+  assert.deepEqual(r.pois.map((p) => p.osmId), [11, 12]);
+  assert.equal(r.truncated, true);
+});

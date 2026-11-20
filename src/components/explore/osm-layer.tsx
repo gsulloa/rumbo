@@ -42,24 +42,19 @@ export const useOsmLayer: ExploreLayer = ({ view, active, selectedId, basemapPoi
     if (refs.length === 0) return;
     const keys = refs.map((p) => osmPoiKey(p.osmType, p.osmId));
     for (const k of keys) checkedRef.current.add(k);
-    let cancelled = false;
-    void matchOsmPlaces(refs.map(({ osmType, osmId }) => ({ osmType, osmId }))).then((r) => {
-      if (cancelled) {
-        for (const k of keys) checkedRef.current.delete(k);
-        return;
-      }
-      if (!r.ok) {
-        for (const k of keys) checkedRef.current.delete(k);
-        return;
-      }
-      setMatches((m) => ({
-        ...m,
-        ...Object.fromEntries(r.matches.map((x) => [osmPoiKey(x.osmType, x.osmId), x])),
-      }));
-    });
-    return () => {
-      cancelled = true;
+    // Sin cancelación: las coincidencias se indexan por key, así que aplicar una respuesta de un snapshot anterior es correcto y evita dejar POIs como «external».
+    const release = () => {
+      for (const k of keys) checkedRef.current.delete(k);
     };
+    void matchOsmPlaces(refs.map(({ osmType, osmId }) => ({ osmType, osmId })))
+      .then((r) => {
+        if (!r.ok) return release();
+        setMatches((m) => ({
+          ...m,
+          ...Object.fromEntries(r.matches.map((x) => [osmPoiKey(x.osmType, x.osmId), x])),
+        }));
+      })
+      .catch(release);
   }, [active, pois]);
 
   const markers = useMemo<MapMarker[]>(

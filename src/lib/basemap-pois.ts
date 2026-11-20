@@ -73,13 +73,17 @@ export function omtTagsOf(cls: unknown, subclass: unknown): OsmPoiTags | null {
   }
 }
 
+/** Recorta a `limit` priorizando cercanía al centro del viewport; desempate por `rank` de OpenMapTiles y nombre. */
 export function parseBasemapPois(
   snapshot: BasemapPoiSnapshot,
   limit = OSM_RESULT_LIMIT,
 ): { pois: OsmPoi[]; truncated: boolean } {
   const [w, s, e, n] = snapshot.bbox;
+  const cLng = (w + e) / 2;
+  const cLat = (s + n) / 2;
+  const kx = Math.cos((cLat * Math.PI) / 180);
   const seen = new Set<string>();
-  const items: { poi: OsmPoi; rank: number }[] = [];
+  const items: { poi: OsmPoi; rank: number; d2: number }[] = [];
   for (const f of snapshot.features) {
     const ref = decodeOmtFeatureId(f.id);
     if (!ref) continue;
@@ -107,9 +111,12 @@ export function parseBasemapPois(
         tags,
       },
       rank: typeof props.rank === "number" ? props.rank : 999,
+      d2: ((f.lng - cLng) * kx) ** 2 + (f.lat - cLat) ** 2,
     });
   }
-  items.sort((a, b) => a.rank - b.rank || a.poi.name.localeCompare(b.poi.name, "es"));
+  items.sort(
+    (a, b) => a.d2 - b.d2 || a.rank - b.rank || a.poi.name.localeCompare(b.poi.name, "es"),
+  );
   return { pois: items.slice(0, limit).map((i) => i.poi), truncated: items.length > limit };
 }
 
