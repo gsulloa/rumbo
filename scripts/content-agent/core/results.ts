@@ -73,6 +73,14 @@ export async function resolveGuideFile(
   name: string,
 ): Promise<Check<{ path: string }>> {
   if (!GUIDE_FILE_REGEX.test(name)) return { ok: false, error: `nombre de archivo inválido: ${name}` };
+  try {
+    const dirSt = await lstat(guidesDir);
+    if (dirSt.isSymbolicLink() || !dirSt.isDirectory()) {
+      return { ok: false, error: "guides/ no es un directorio real" };
+    }
+  } catch {
+    return { ok: false, error: "no existe guides/" };
+  }
   const file = path.join(guidesDir, name);
   let st;
   try {

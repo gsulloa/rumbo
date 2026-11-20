@@ -243,12 +243,22 @@ async function run(cfg: Config): Promise<number> {
   const prompt =
     (await readFile(path.join(cfg.repo, "scripts/content-agent/prompt.md"), "utf8")) +
     `\n\nParámetros de esta ejecución: fecha ${date}, unidades ${units.length}, MAX_GUIDES=${cfg.maxGuides}. Directorio de trabajo: el actual (cwd).\n`;
-  const res = await launchCodex(cfg, prompt);
-
+  let res: RunResult | null = null;
   let fallback = "el agente no produjo resultado";
-  if (res.timedOut) fallback = `tiempo agotado del agente (${cfg.timeoutMin} min)`;
-  else if (res.code !== 0) fallback = `el agente terminó con error (código ${res.code ?? res.signal})`;
-  if (res.timedOut || res.code !== 0) problems++;
+  try {
+    res = await launchCodex(cfg, prompt);
+  } catch (e) {
+    fallback = `no se pudo lanzar el agente: ${e instanceof Error ? e.message : String(e)}`;
+    console.error(`error: ${fallback}`);
+    problems++;
+  }
+  if (res !== null) {
+    if (res.timedOut) fallback = `tiempo agotado del agente (${cfg.timeoutMin} min)`;
+    else if (res.code !== 0) {
+      fallback = `el agente terminó con error (código ${res.code ?? res.signal})`;
+    }
+    if (res.timedOut || res.code !== 0) problems++;
+  }
 
   const parsed = await readResults(path.join(cfg.agentDir, "results.json"));
   let outcome;

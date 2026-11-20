@@ -127,6 +127,15 @@ describe("resolveGuideFile", () => {
   it("rechaza inexistentes", async () => {
     assert.equal((await resolveGuideFile(guides, "nada-es.json")).ok, false);
   });
+  it("rechaza guides/ reemplazado por un symlink", async () => {
+    const real = path.join(tmp, "real-guides");
+    await mkdir(real);
+    await writeFile(path.join(real, "x-es.json"), "{}");
+    const link = path.join(tmp, "guides-link");
+    await symlink(real, link);
+    const r = await resolveGuideFile(link, "x-es.json");
+    assert.equal(r.ok, false);
+  });
 });
 
 describe("checkGuideFiles", () => {

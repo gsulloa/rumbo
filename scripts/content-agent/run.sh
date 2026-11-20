@@ -58,7 +58,7 @@ fi
 if [ "$MODE" != "audio" ]; then
   # El runner prepara la cola, lanza Codex sin secretos ni red de shell y aplica lo validado
   # (ver docs/content-worker.md, «Modelo de seguridad»).
-  node scripts/content-agent/text-agent.ts run || status=$?
+  node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/content-agent/text-agent.ts run || status=$?
 fi
 if [ -n "$(git status --porcelain)" ]; then echo "aviso: el repo quedó con cambios; revisa git status" >&2; status=1; fi
 echo "== fin (código $status) =="
