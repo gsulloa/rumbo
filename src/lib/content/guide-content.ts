@@ -65,7 +65,7 @@ export const guideContentSchema = z
         code: "custom",
         path: ["script", "long"],
         message:
-          "script.long de un punto interno debe tener entre 120 y 450 palabras (objetivo 150–300)",
+          "script.long de un punto interno debe tener entre 120 y 450 palabras (objetivo 200–350)",
       });
     }
     if (g.script.short !== undefined) {

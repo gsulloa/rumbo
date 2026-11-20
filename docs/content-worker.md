@@ -191,7 +191,8 @@ y `audio … --commit`. O `scripts/content-agent/run.sh text` para que lo haga e
 
 ### Modelo de seguridad del agente (Codex)
 
-**Setup (una vez):** `CODEX_HOME=~/.codex-rumbo codex login`. Se usa un `CODEX_HOME` dedicado
+**Setup (una vez):** `mkdir -p ~/.codex-rumbo && chmod 700 ~/.codex-rumbo` y luego
+`CODEX_HOME=~/.codex-rumbo codex login` (Codex falla si el directorio no existe). Se usa un `CODEX_HOME` dedicado
 (`RUMBO_CODEX_HOME`, por defecto `~/.codex-rumbo`) porque:
 
 - no carga MCPs, plugins, hooks ni `AGENTS.md` de tu configuración personal;
@@ -250,7 +251,8 @@ primero funciona y que `env` no muestra secretos (exporta antes una variable can
 
 ## Ejecución diaria con `launchd`
 
-0. Login de Codex (una vez): `CODEX_HOME=~/.codex-rumbo codex login`. Si `node` y `pnpm` vienen de
+0. Login de Codex (una vez): `mkdir -p ~/.codex-rumbo && chmod 700 ~/.codex-rumbo` y luego
+   `CODEX_HOME=~/.codex-rumbo codex login`. Si `node` y `pnpm` vienen de
    nvm, deben estar en el `PATH` de un shell de login (`~/.zprofile`), porque `zsh -lc` no lee
    `~/.zshrc`; el plist añade `/opt/homebrew/bin` al `PATH`.
 1. Crea `~/.config/rumbo/content-agent.env` con `RUMBO_OWNER_EMAIL=…` y, opcionalmente,

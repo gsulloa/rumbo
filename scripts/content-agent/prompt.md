@@ -26,7 +26,17 @@ archivos locales más allá del nombre y la ciudad del lugar.
 2. Por cada unidad, lee su `placeFile`: el lugar y sus guías existentes, con `asContent`.
    - Para ampliar (`guide` con guía general existente): parte de su `asContent`, incorpora la
      `note`, sube `contentVersion` en 1 y reemplaza `metadata` (trae `generatedBy` = `rumbo-db`).
-   - En `stops`, usa órdenes (`stop.order`) que no estén ocupados.
+   - En `stops`, cubre el sitio como un **recorrido completo**:
+     - identifica primero todas las zonas y elementos visitables a partir de la guía general
+       existente (`places/<slug>.json`) y de las fuentes;
+     - escribe **al menos 3 puntos**; en sitios grandes (castillos, catedrales, conjuntos
+       monumentales, palacios, yacimientos) apunta a **5–8**, con un máximo razonable de 10;
+     - ordénalos en un orden de visita lógico (entrada → salida), con `stop.order` contiguos que
+       continúen tras los ya existentes;
+     - no repitas puntos que ya existen: compara por nombre y tema con los `stops` del
+       `placeFile`;
+     - si salen menos de 3 puntos o omites zonas, explica el motivo (zona cerrada, fuentes
+       insuficientes, etc.) en `## Notas` de cada punto afectado y en el reporte final.
 3. Investiga con la búsqueda web en fuentes reales y verificables:
    - Wikipedia en español e inglés, Wikidata (usa el `wikidataId` del lugar si existe), webs
      oficiales (ayuntamiento, turismo, el propio monumento), patrimonio (Ministerio de Cultura,
@@ -103,7 +113,7 @@ Para un punto interno añade `"stop": { "order": 1 }` y quita `script.short`.
 - **Guía general:**
   - `script.long` de 450 a 540 palabras (el schema acepta 250–700);
   - `script.short` de 130 a 170 palabras.
-- **Punto interno:** `script.long` de 150 a 300 palabras, sin `script.short`.
+- **Punto interno:** `script.long` de 200 a 350 palabras (el schema acepta 120–450), sin `script.short`.
 - **Sin dígitos en `script`**: números, años y siglos en palabras («siglo quince», «mil
   cuatrocientos ochenta y dos»). En el `body` se permiten cifras.
 - `body` en markdown simple: `##`/`###`, párrafos, negrita, cursiva, listas, enlaces https y citas.
