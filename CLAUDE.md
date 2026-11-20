@@ -12,11 +12,14 @@ issue de orquestación del MVP, no en el setup):
 - **Audioguías:** cada lugar o tramo puede tener un audio pregenerado que se reproduce al
   recorrer la ruta.
 - **Seguimiento:** recorrer una ruta con la ubicación del dispositivo y registrar visitas.
-- **Importación JSON:** lugares, rutas y guiones de audioguía se cargan desde archivos JSON.
+- **Contenido en la DB:** guías y audios viven solo en la base de datos y en Vercel Blob. Se piden
+  desde la app (`/solicitudes`) y los completa en local el worker `pnpm content-worker`, con un
+  agente Claude Code para el texto y Kokoro para el audio. El repo no contiene textos ni audios de
+  guías.
 - Login con Google (Neon Auth). Datos aislados por usuario: cada usuario ve solo lo suyo.
 
 **IA y TTS fuera del runtime:** los textos y audios de las audioguías se generan offline (fuera
-de la app) y se importan (JSON + archivos de audio). La app nunca llama a LLMs ni a servicios de
+de la app, en la máquina local con el worker de contenido) y se escriben en la DB y en Vercel Blob. La app nunca llama a LLMs ni a servicios de
 TTS. **Objetivo de coste cero:** todo cabe en capas gratuitas (Vercel Hobby, Neon Free,
 OpenFreeMap, Vercel Blob Hobby).
 
@@ -49,7 +52,7 @@ Decisiones ya tomadas para features futuras (todavía no instaladas):
 | `pnpm db:generate` | Genera migraciones SQL desde el schema |
 | `pnpm db:migrate` | Aplica migraciones |
 | `pnpm db:studio` | Drizzle Studio |
-| `pnpm content-import` | Importa `content/` (lugares, guías, rutas) a la DB y audios a Blob; dry-run salvo `--commit` (ver `docs/content-import.md`) |
+| `pnpm content-import` | Importación masiva desde una carpeta **fuera** del repo (`--dir` obligatorio); dry-run salvo `--commit` (ver `docs/content-import.md`) |
 | `pnpm content-worker` | Procesa solicitudes de contenido: cola, aplicar guías, generar y subir audio; dry-run salvo `--commit` (ver `docs/content-worker.md`) |
 
 ## Pipeline de agentes

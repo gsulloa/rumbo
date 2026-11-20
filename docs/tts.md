@@ -1,7 +1,7 @@
 # Audio local con TTS (RB-2)
 
-Los MP3 se generan en tu máquina a partir de `script.long` / `script.short` y los sube el importador
-(RB-3). No se commitean (`.gitignore`). Por defecto usamos Kokoro-82M; Piper es el respaldo.
+Los MP3 se generan en tu máquina con `pnpm content-worker audio` (modo manifiesto de
+`kokoro_generate.py`) y se suben a Vercel Blob. No se commitean. Por defecto usamos Kokoro-82M; Piper es el respaldo.
 
 ## Kokoro-82M (por defecto)
 
@@ -23,21 +23,22 @@ brew install espeak-ng ffmpeg
 ### Uso
 
 El flujo normal es `pnpm content-worker audio` (genera, sube y registra; ver `docs/content-worker.md`).
-El modo carpeta de abajo queda para pruebas y muestras de voces.
+El modo carpeta de abajo queda para importaciones masivas (`content-import --dir`) y muestras de voces;
+exige `--dir` con una carpeta fuera del repo.
 
 Desde la raíz del repo:
 
 ```bash
-pnpm tts:kokoro                                   # las 12 guías, long y short
-pnpm tts:kokoro --only torres-de-quart --force    # una guía, regenerando
-pnpm tts:kokoro --only lonja-de-la-seda           # la guía general y sus 5 puntos internos (#53)
-pnpm tts:kokoro --voice em_alex --variant short --only torres-de-quart --out-dir /tmp/rumbo-tts-samples/em_alex
+pnpm tts:kokoro --dir /ruta/externa                            # todas las guías, long y short
+pnpm tts:kokoro --dir /ruta/externa --only <lugar> --force     # un lugar, regenerando
+pnpm tts:kokoro --dir /ruta/externa --only <lugar>             # la guía general y sus puntos internos (#53)
+pnpm tts:kokoro --dir /ruta/externa --voice em_alex --variant short --only <lugar> --out-dir /tmp/rumbo-tts-samples/em_alex
 ```
 
 | Flag | Por defecto | Efecto |
 |---|---|---|
-| `--dir` | `content` | Carpeta de contenido |
-| `--only <slug>` | todas | Un lugar con sus puntos internos (`lonja-de-la-seda`), su guía general (`lonja-de-la-seda-es`) o un punto (`lonja-de-la-seda-torre-y-capilla-es`) |
+| `--dir` | — (obligatorio en modo carpeta) | Carpeta de contenido, fuera del repo |
+| `--only <slug>` | todas | Un lugar con sus puntos internos (`<lugar>`), su guía general (`<lugar>-es`) o un punto (`<lugar>-<punto>-es`) |
 | `--variant {long,short,all}` | `all` | Qué guiones generar |
 | `--voice` | `ef_dora` | Voz de Kokoro (avisa si no empieza por `ef_`/`em_`) |
 | `--speed` | `1.0` | Velocidad, entre 0.5 y 2.0 |
@@ -51,7 +52,7 @@ tamaño y tiempo. Los MP3 de un punto interno se escriben en `stops/<punto>/` (s
 
 ### Modo manifiesto (worker)
 
-`pnpm content-worker audio` ejecuta Kokoro con un manifiesto en vez de leer `content/`:
+`pnpm content-worker audio` ejecuta Kokoro con un manifiesto en vez de leer una carpeta:
 
 ```bash
 uv run scripts/tts/kokoro_generate.py --manifest m.json --report r.json [--voice ef_dora] [--device cpu]
@@ -78,10 +79,10 @@ que en el modo carpeta.
 
 ### Idempotencia
 
-Cada audio lleva un sidecar `audio-<variante>.tts.json` (ignorado por git) con el hash de entrada:
+En el modo carpeta, cada audio lleva un sidecar `audio-<variante>.tts.json` con el hash de entrada:
 texto ya preparado, voz, velocidad, modelo, idioma y `PIPELINE_VERSION`. Si el hash coincide, el audio
 sale como `saltado`. Sube `PIPELINE_VERSION` en `scripts/tts/kokoro_generate.py` si cambias los parámetros
-de ffmpeg o el silencio.
+de ffmpeg o el silencio. En el worker no hay sidecars: la idempotencia es `guide_audios.content_version` + sha256.
 
 ### Pronunciación
 
@@ -139,7 +140,7 @@ Generado el 2026-11-19 en un MacBook con Apple Silicon: voz `ef_dora`, velocidad
   duración. `mps` no es más rápido con un modelo tan pequeño, así que `cpu` sigue por defecto; `--device mps`
   funciona si quieres probarlo.
 - Ritmo real de Kokoro con `ef_dora`: ≈ 2,9 palabras por segundo (un guion de 480 palabras dura ≈ 2:45). Para
-  guiones de 3-4 minutos hacen falta ≈ 520-700 palabras (límite del schema: 700; límite del seed: 550).
+  guiones de 3-4 minutos hacen falta ≈ 520-700 palabras (límite del schema: 700; límite del contenido original: 550).
 
 ### Problemas encontrados
 
@@ -152,12 +153,10 @@ Generado el 2026-11-19 en un MacBook con Apple Silicon: voz `ef_dora`, velocidad
   con fonética española aproximada; conviene escucharlos. `Geperudeta` suena con «j» española.
 - Los guiones más cortos quedan por debajo de los 2:45 previstos: `plaza-redonda` (1:57) tiene pocos hechos
   verificables y `mercado-central` (2:34) no se estiró para no añadir datos sin confirmar.
-- Los MP3 locales rompían los tests (`seed.test.ts` y `load.test.ts` asumían que no había audio). Ahora el
-  seed solo mira los archivos versionados por git y `load.test.ts` copia el lugar sin MP3.
 
 ### Voces evaluadas
 
-- `ef_dora` (por defecto): voz usada en todos los audios del seed.
+- `ef_dora` (por defecto): voz usada en todos los audios medidos.
 - `em_alex`: muestras de `torres-de-quart` y `lonja-de-la-seda` (short) en `/tmp/rumbo-tts-samples/em_alex/`.
 - `em_santa`: no evaluada.
 - `ef_dora` a velocidad 0.9: muestra de `torres-de-quart` en `/tmp/rumbo-tts-samples/ef_dora-0.9/`
@@ -180,7 +179,7 @@ sobre el audio ni sobre la app. Revisa la licencia de cada voz en su ficha antes
 ```bash
 pip install piper-tts
 python3 -m piper.download_voices es_ES-davefx-medium --data-dir ~/.piper-voices   # o es_MX-claude-high
-jq -r '.script.long' content/places/<slug>/guide.es.json > /tmp/long.txt
+pnpm -s content-worker show <lugar> | jq -r '.guides[] | select(.stopPosition == null) | .asContent.script.long' > /tmp/long.txt
 python3 -m piper --data-dir ~/.piper-voices -m es_ES-davefx-medium -f /tmp/<slug>-long.wav --input-file /tmp/long.txt
 ```
 
@@ -188,16 +187,16 @@ Luego el mismo `ffmpeg` de arriba.
 
 ## Tamaño esperado
 
-64 kbps mono ≈ 0,48 MB/min. Medido en el seed de Valencia: un `long` de 2-3 min pesa ≈ 0,9-1,4 MB y un
+64 kbps mono ≈ 0,48 MB/min. Medido con las guías de Valencia: un `long` de 2-3 min pesa ≈ 0,9-1,4 MB y un
 `short` de ≈ 50 s pesa ≈ 0,4 MB (24 audios: 20,50 MB).
 
 ```bash
-ffprobe -v error -show_entries format=duration,bit_rate -of default=nw=1 content/places/<slug>/audio-long.mp3
-ls -lh content/places/<slug>/
+ffprobe -v error -show_entries format=duration,bit_rate -of default=nw=1 <archivo>.mp3
+ls -lh <archivo>.mp3
 ```
 
 ## Nombres que espera RB-3
 
-Exactamente `audio-long.mp3` y `audio-short.mp3` en la carpeta de la guía (la del lugar o `stops/<punto>/`), y la guía declarando
+En el modo carpeta (`content-import --dir`): exactamente `audio-long.mp3` y `audio-short.mp3` en la carpeta de la guía (la del lugar o `stops/<punto>/`), y la guía declarando
 `"audio": { "long": "audio-long.mp3", "short": "audio-short.mp3" }` (`short` opcional). Si regeneras el
-audio por un cambio de guion, sube `contentVersion`. Los MP3/WAV están en `.gitignore`.
+audio por un cambio de guion, sube `contentVersion`. Los MP3 no se commitean.

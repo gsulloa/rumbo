@@ -1,7 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import {
   guideFolder,
   stopSlugOf,
@@ -9,15 +7,10 @@ import {
   type ContentFile,
 } from "./content-set.ts";
 import { parseGuideContent } from "./guide-content.ts";
+import { syntheticPlace } from "../fixtures/synthetic-content.ts";
 
-const placeJson = JSON.parse(
-  readFileSync(
-    fileURLToPath(new URL("../../../content/places/lonja-de-la-seda/place.json", import.meta.url)),
-    "utf8",
-  ),
-);
-const PLACE = "lonja-de-la-seda";
-const placeFile: ContentFile = { file: `content/places/${PLACE}/place.json`, data: placeJson };
+const PLACE = "lonja-gamma";
+const placeFile: ContentFile = { file: `content/places/${PLACE}/place.json`, data: syntheticPlace(PLACE) };
 
 function guide(overrides: Record<string, unknown> = {}) {
   return {

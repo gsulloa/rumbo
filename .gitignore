@@ -41,8 +41,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# content audio (generated locally, uploaded by the importer)
-content/**/*.mp3
-content/**/*.wav
-content/**/*.tmp/
-content/**/*.tts.json
+# contenido de guías: vive solo en la DB y en Vercel Blob (ver docs/content-worker.md)
+/content/

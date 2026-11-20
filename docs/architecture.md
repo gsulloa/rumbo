@@ -6,10 +6,10 @@
 - **Planificación de rutas:** secuencias ordenadas de lugares sobre el mapa.
 - **Audioguías pregeneradas:** cada lugar o tramo puede tener un audio que se reproduce al recorrer la ruta.
 - **Seguimiento con geolocalización:** recorrer una ruta con la ubicación del dispositivo y registrar visitas.
-- **Importación JSON:** lugares, rutas y guiones de audioguía se cargan desde archivos JSON.
+- **Contenido bajo demanda:** el usuario solicita guías y audios desde la app; un worker local los genera y los escribe en la DB y en Blob.
 - **Login con Google** y aislamiento por usuario: cada usuario ve solo lo suyo.
 
-IA y TTS quedan fuera del runtime: el contenido se genera offline y se importa (JSON + audios). Objetivo de coste cero. Inicialmente un solo usuario.
+IA y TTS quedan fuera del runtime: el contenido se genera offline con el worker de contenido y se escribe en la DB y en Blob. Objetivo de coste cero. Inicialmente un solo usuario.
 
 ## Stack
 
@@ -271,14 +271,14 @@ Un solo nivel. El trigger `route_items_nesting` rechaza con códigos propios: `R
 
 ## Formato de contenido (RB-2)
 
-El contenido (lugares, audioguías y rutas) se escribe como JSON en `content/` y se valida con schemas zod
-puros en `src/lib/content/` (`validateContentSet` valida el conjunto completo). El seed de Valencia vive en
-`content/`. Más detalle en [content-format.md](./content-format.md), [content-prompt.md](./content-prompt.md)
-y [tts.md](./tts.md).
+Los schemas zod puros de `src/lib/content/` validan el JSON de guía que escribe el agente
+(`content-worker apply-guide`) y las carpetas de `content-import --dir` (`validateContentSet` valida el
+conjunto completo). Desde #69 el repo no contiene contenido: la DB es la única fuente. Más detalle en
+[content-format.md](./content-format.md), [content-worker.md](./content-worker.md) y [tts.md](./tts.md).
 
 ## Importación de contenido (RB-3)
 
-`pnpm content-import` (`scripts/content-import/`) es un CLI local, fuera de Next. Usa postgres.js (TCP,
+`pnpm content-import` (`scripts/content-import/`) es un CLI local, fuera de Next, para importación masiva desde una carpeta fuera del repo (`--dir` obligatorio). Usa postgres.js (TCP,
 conexión directa) con `drizzle-orm/postgres-js` en vez de `neon-http`, para tener transacciones reales:
 cada recurso se escribe en una transacción y se puede verificar contra un Postgres en Docker. La
 validación es todo o nada (si algo es inválido o `stale`, no se escribe nada). Un lugar `osm` o `wikipedia` existente
@@ -309,7 +309,7 @@ Algunos sitios grandes tienen partes con guía propia (la Sala de Contratación 
 
 **Decisión: (b).** `guides.stop_position integer NULL`: `NULL` es la guía general (única por lugar e idioma, índice parcial `guides_place_language_overview_unique`) y `>= 1` un punto interno con su orden recomendado (check `guides_stop_position_min`). El título del punto es `guides.title`. No hay único por orden en la DB (reordenar rompería un `UNIQUE` no diferido): el contenido se valida con zod y el desempate al leer es por título. La migración `0004` es aditiva; el código que lee guías debe filtrar `stop_position IS NULL` para la guía general (`pickGuide`/`splitSiteGuides`, `getTripRun`, manifiesto offline).
 
-- **Contenido:** `content/places/<lugar>/stops/<punto>/guide.es.json` con `"stop": { "order": n }` (ver [content-format.md](./content-format.md)); el audio vive en la carpeta del punto.
+- **Contenido:** guía con `"stop": { "order": n }` y slug `<lugar>-<punto>-es` (ver [content-format.md](./content-format.md)); en una carpeta de importación va en `places/<lugar>/stops/<punto>/`.
 - **Ficha:** sección «Dentro del sitio» con los puntos en orden, «Escuchar» por punto y el texto desplegable. Los puntos sin audio muestran «Audio pendiente · ≈ N min de lectura» (2,9 palabras/s, ritmo medido de Kokoro).
 - **Cola:** `SiteQueue` registra con `setQueueHandlers` la guía general y los puntos con audio; anterior/siguiente (también desde la pantalla bloqueada) y avance automático con `onEnded`.
 - **Planificador y recorrido:** el sitio sigue siendo una sola parada; `estimated_visit_minutes` es la duración del sitio completo y el recorrido reproduce solo la guía general. Sin coordenadas, visitas ni «escuchado» por punto en este corte.

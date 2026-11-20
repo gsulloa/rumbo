@@ -1,20 +1,17 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { writeSyntheticContent } from "../../../src/lib/fixtures/synthetic-content.ts";
 import { loadContent } from "./load.ts";
 
-const SLUG = "plaza-redonda";
+const SLUG = "plaza-alfa";
 
-/** Copia mínima: solo un lugar con su guía (sin rutas). */
-async function tempContent(slug = SLUG): Promise<string> {
+/** Contenido sintético en una carpeta temporal. */
+async function tempContent(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "rb3-load-"));
-  // Sin MP3 ni sidecars: pueden existir localmente (están en .gitignore).
-  await cp(join("content", "places", slug), join(dir, "places", slug), {
-    recursive: true,
-    filter: (src) => !/\.(mp3|wav|tts\.json)$/i.test(src),
-  });
+  await writeSyntheticContent(dir);
   return dir;
 }
 
@@ -25,17 +22,22 @@ async function editJson(file: string, fn: (o: Record<string, unknown>) => void) 
 }
 
 describe("loadContent", () => {
-  it("carga el seed real", async () => {
-    const r = await loadContent("content", { skipAudio: false });
-    assert.ok(r.ok);
-    if (!r.ok) return;
-    assert.ok(r.content.places.length >= 12);
-    assert.equal(r.content.guides.filter((g) => !g.stop).length, r.content.places.length);
-    assert.ok(r.content.guides.filter((g) => g.stop).length >= 5);
-    assert.ok(r.content.routes.length >= 2);
-    assert.equal(r.content.guideHashes.size, r.content.guides.length);
-    // Las 12 guías originales declaran audio.long y audio.short; los 5 puntos de la Lonja solo audio.long (los MP3 no se commitean); las de #52 son solo texto.
-    assert.equal(r.content.audio.length, 29);
+  it("carga el contenido sintético", async () => {
+    const dir = await tempContent();
+    try {
+      const r = await loadContent(dir, { skipAudio: false });
+      assert.ok(r.ok);
+      if (!r.ok) return;
+      assert.equal(r.content.places.length, 4);
+      assert.equal(r.content.guides.filter((g) => !g.stop).length, 3);
+      assert.equal(r.content.guides.filter((g) => g.stop).length, 2);
+      assert.equal(r.content.routes.length, 2);
+      assert.equal(r.content.guideHashes.size, 5);
+      assert.equal(r.content.audio.length, 3);
+      assert.ok(r.content.audio.every((a) => !a.exists));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("latitud fuera de rango", async () => {
@@ -77,8 +79,8 @@ describe("loadContent", () => {
       const r = await loadContent(dir, { skipAudio: false });
       assert.ok(r.ok);
       if (!r.ok) return;
-      const long = r.content.audio.find((a) => a.variant === "long");
-      const short = r.content.audio.find((a) => a.variant === "short");
+      const long = r.content.audio.find((a) => a.guideSlug === `${SLUG}-es` && a.variant === "long");
+      const short = r.content.audio.find((a) => a.guideSlug === `${SLUG}-es` && a.variant === "short");
       assert.equal(long?.exists, true);
       assert.match(long?.sha256 ?? "", /^[0-9a-f]{64}$/);
       assert.equal(long?.bytes, 3);
@@ -94,9 +96,9 @@ describe("loadContent", () => {
   });
 
   it("audio de un punto interno: se busca en stops/<punto>/", async () => {
-    const lonja = "lonja-de-la-seda";
-    const stop = "torre-y-capilla";
-    const dir = await tempContent(lonja);
+    const lonja = "lonja-gamma";
+    const stop = "sala-uno";
+    const dir = await tempContent();
     try {
       const folder = join(dir, "places", lonja, "stops", stop);
       await editJson(join(folder, "guide.es.json"), (o) => {
