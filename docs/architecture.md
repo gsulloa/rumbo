@@ -97,7 +97,7 @@ Vercel Blob, store público, subida offline (script o action admin) y reproducci
 
 - Lógica pura y tests en `src/lib/player.ts` / `player.test.ts`; UI en `src/components/audio/*` (`PlayerProvider`, `AudioGuidePlayer`, `MiniPlayer`).
 - Único `<audio>` de la app en `PlayerProvider`, montado dentro de `<main>` del layout `(app)`; sobrevive a la navegación. Ningún otro componente crea `<audio>`.
-- API `usePlayer()`: `load(track, { autoplay })` (llamar desde un gesto del usuario por iOS), `play/pause/toggle`, `seekBy/seekTo`, `setRate` (1×, 1,25×, 1,5×), `close` y `setQueueHandlers` (anterior/siguiente, para RB-9). `Track` es un tipo propio; RB-6/RB-9 mapean `guide_audios` → `Track` con `makeTrackId`.
+- API `usePlayer()`: `load(track, { autoplay })` (llamar desde un gesto del usuario por iOS), `play/pause/toggle`, `seekBy/seekTo`, `setRate` (1×, 1,25×, 1,5×), `close` y `setQueueHandlers` (anterior/siguiente, para RB-9; opcionalmente `onEnded`, al terminar la pista: la ficha de un sitio encadena sus puntos, el recorrido no). `Track` es un tipo propio; RB-6/RB-9 mapean `guide_audios` → `Track` con `makeTrackId`.
 - Media Session: metadata, `play`, `pause`, `seekbackward/forward`, `seekto`, `previoustrack/nexttrack` (solo con cola) y `setPositionState`. En iOS la pantalla bloqueada muestra botones de pista o de ±salto, según haya handlers de cola.
 - Posición guardada en `localStorage` con clave `rumbo:player:position:<trackId>` (cada ≥ 5 s, al pausar, al cambiar/cerrar y en `pagehide`); se borra al terminar.
 - Sin `crossOrigin` en el `<audio>` (RB-10 lo confirmó: el SW responde a requests `no-cors`).
@@ -220,7 +220,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 
 ## Modelo de datos
 
-8 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` y `0002_owner_checks` custom).
+8 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` y `0002_owner_checks` custom, `0003_wikipedia_places` y `0004_site_stops` generadas).
 
 ### Convenciones comunes
 - `id uuid` (`gen_random_uuid()`).
@@ -235,7 +235,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 | Tabla | Columnas clave | Únicos | Notas |
 |---|---|---|---|
 | `places` | `slug`, `name`, `summary?`, `lat`, `lng`, `city?`, `country?`, `categories[]`, `sources`, `photos`, `estimated_visit_minutes`, `origin` (`curated`/`osm`/`wikipedia`), `osm_type?`, `osm_id?`, `osm_tags?`, `wikidata_id?` | `(user_id, slug)`, parcial `(user_id, osm_type, osm_id)`, parcial `(user_id, wikidata_id)` | Un lugar puede no tener guía. Checks de rangos lat/lng, minutos 1–600, slug. |
-| `guides` | `place_id`, `slug`, `language`, `title`, `summary`, `body`, `script_long`, `script_short?`, `sources`, `content_version`, `content_hash` | `(user_id, slug)`, `(place_id, language)` | Audioguía de un lugar. |
+| `guides` | `place_id`, `slug`, `language`, `title`, `summary`, `body`, `script_long`, `script_short?`, `sources`, `content_version`, `content_hash`, `stop_position?` | `(user_id, slug)`, `(place_id, language) WHERE stop_position IS NULL` | Guía general (`stop_position` nulo) o punto interno de un sitio (orden ≥ 1). |
 | `guide_audios` | `guide_id`, `variant` (`long`/`short`), `url`, `duration_seconds`, `bytes`, `sha256`, `content_version` | `(guide_id, variant)` | Solo metadatos; el audio vive en Vercel Blob. |
 | `routes` | `slug?`, `name`, `description?`, `walking_speed_kmh` | parcial `(user_id, slug)` | Contenedor jerárquico. |
 | `route_items` | `route_id`, `position`, `place_id` XOR `child_route_id` | `(route_id, place_id)`, `(route_id, child_route_id)`, `(route_id, position)` diferido | Check `route_items_one_target`. |
@@ -294,6 +294,25 @@ en [content-import.md](./content-import.md).
 - La ficha `/lugares/[slug]` llama `notFound()` dentro de `<Suspense>`: se muestra la UI 404, pero por el streaming el código HTTP puede ser 200.
 - Las fotos usan `<img>` directo (solo URLs https), nunca `next/image`.
 
+### Puntos internos de un sitio (#53)
+
+Algunos sitios grandes tienen partes con guía propia (la Sala de Contratación de la Lonja, el Salón del Trono del Palacio Real). Se compararon tres modelos:
+
+| | (a) lugares hijos | **(b) guías con `stop_position`** | (c) ruta interna |
+|---|---|---|---|
+| Coordenadas | `places.lat/lng` son `NOT NULL`: coordenadas inventadas | Lista ordenada sin coordenadas | Como (a) |
+| Viajes y recorrido | Los hijos aparecen como lugares sueltos y hay que filtrarlos | El sitio sigue siendo una parada | Choca con el anidamiento de un nivel (`RB001`/`RB002`) |
+| Triggers | Uno nuevo para el padre | Ninguno: `RB004` de `guides.place_id` ya cubre los puntos | Ninguno |
+| Migración | Columna, FK, trigger y filtros en muchas queries | 1 columna nullable, único parcial y 1 check | Sin migración, cambios grandes en importador y UI |
+
+**Decisión: (b).** `guides.stop_position integer NULL`: `NULL` es la guía general (única por lugar e idioma, índice parcial `guides_place_language_overview_unique`) y `>= 1` un punto interno con su orden recomendado (check `guides_stop_position_min`). El título del punto es `guides.title`. No hay único por orden en la DB (reordenar rompería un `UNIQUE` no diferido): el contenido se valida con zod y el desempate al leer es por título. La migración `0004` es aditiva; el código que lee guías debe filtrar `stop_position IS NULL` para la guía general (`pickGuide`/`splitSiteGuides`, `getTripRun`, manifiesto offline).
+
+- **Contenido:** `content/places/<lugar>/stops/<punto>/guide.es.json` con `"stop": { "order": n }` (ver [content-format.md](./content-format.md)); el audio vive en la carpeta del punto.
+- **Ficha:** sección «Dentro del sitio» con los puntos en orden, «Escuchar» por punto y el texto desplegable. Los puntos sin audio muestran «Audio pendiente · ≈ N min de lectura» (2,9 palabras/s, ritmo medido de Kokoro).
+- **Cola:** `SiteQueue` registra con `setQueueHandlers` la guía general y los puntos con audio; anterior/siguiente (también desde la pantalla bloqueada) y avance automático con `onEnded`.
+- **Planificador y recorrido:** el sitio sigue siendo una sola parada; `estimated_visit_minutes` es la duración del sitio completo y el recorrido reproduce solo la guía general. Sin coordenadas, visitas ni «escuchado» por punto en este corte.
+- **Offline:** el manifiesto del viaje incluye la guía general y los puntos; `sw.js` y `offline-audio.ts` no cambian.
+
 ### Offline (RB-10)
 
 - **Archivos:** `public/sw.js`, `src/lib/{range,offline-set,offline-audio}.ts`, `src/server/trips-audio.ts`, `src/components/{pwa,offline}/*`, página pública `/offline`. `/sw.js` se sirve sin caché; solo recibe la CSP global `frame-ancestors 'none'` (sin `connect-src`, que limitaría sus `fetch` a Vercel Blob); está fuera del matcher del proxy.
@@ -307,7 +326,7 @@ en [content-import.md](./content-import.md).
   | `rumbo-audio-v1` | MP3 descargados por el usuario | cache-first, responde `206` a `Range` (Safari) |
 
   Tiles, Overpass, Server Actions y `/api/*` no se interceptan. **`rumbo-audio-v1` nunca se renombra** (borraría las descargas); las demás se versionan y `activate` borra las `rumbo-*` viejas.
-- **Descarga por viaje:** `getTripAudioManifest(userId, trip)` aplana las rutas del viaje y elige por lugar la guía `es` (o la primera por idioma) con `long` y `short`. El cliente descarga en serie con `fetch` directo a Vercel Blob (CORS `*` verificado); el audio nunca pasa por funciones de Vercel.
+- **Descarga por viaje:** `getTripAudioManifest(userId, trip)` aplana las rutas del viaje y elige por lugar la guía general `es` (o la primera por idioma) y, a continuación, los puntos internos del mismo idioma en su orden, cada uno con `long` y `short`. El cliente descarga en serie con `fetch` directo a Vercel Blob (CORS `*` verificado); el audio nunca pasa por funciones de Vercel.
 - **Registro** en `localStorage` (`rumbo:offline-trips:v1`, `tripId -> URLs`). «Quitar descarga» borra las URLs del viaje menos las usadas por otros viajes descargados. El estado del botón se calcula contra la Cache API.
 - **Mensajes al SW:** acepta `rumbo:forget-audio` («Quitar descarga»: invalida el memo de audio) y `rumbo:purge` (cerrar sesión: borra páginas y audios y bloquea escrituras en esas cachés durante 10 s). `purgeUntil` vive en memoria (ver comentario en `sw.js`). Al cerrar sesión, `clearOfflineUserData` aborta la descarga activa; las descargas de otras pestañas se cortan al detectar que desapareció la clave del registro, y borran el archivo recién guardado.
 - **Paridad:** `sw.js` es copia de `parseRange` de `src/lib/range.ts`; `src/lib/sw-script.test.ts` carga el SW en `node:vm` y verifica la paridad, el `206` y la limpieza de cachés.

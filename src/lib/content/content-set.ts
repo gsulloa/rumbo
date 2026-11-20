@@ -1,4 +1,4 @@
-import type { ContentError } from "./common.ts";
+import { SLUG_REGEX, type ContentError } from "./common.ts";
 import { parseGuideContent, type GuideContent } from "./guide-content.ts";
 import { parsePlaceContent, type PlaceContent } from "./place-content.ts";
 import { parseRouteContent, type RouteContent } from "./route-content.ts";
@@ -19,6 +19,21 @@ export type ContentSetResult =
   | { ok: false; errors: ContentError[] };
 
 type Parsed<T> = { file: string; value: T };
+
+export function stopSlugOf(g: GuideContent): string | null {
+  if (!g.stop) return null;
+  const prefix = `${g.placeSlug}-`;
+  const suffix = `-${g.language}`;
+  let s = g.slug;
+  if (s.startsWith(prefix)) s = s.slice(prefix.length);
+  if (s.endsWith(suffix)) s = s.slice(0, -suffix.length);
+  return s;
+}
+
+export function guideFolder(g: GuideContent): string {
+  const stop = stopSlugOf(g);
+  return stop === null ? `places/${g.placeSlug}` : `places/${g.placeSlug}/stops/${stop}`;
+}
 
 function norm(file: string): string {
   return file.replace(/\\/g, "/");
@@ -57,13 +72,37 @@ export function validateContentSet(input: ContentSetInput): ContentSetResult {
     }
   }
   for (const g of guides) {
-    const m = /places\/([^/]+)\/guide\.([a-z]{2})\.json$/.exec(norm(g.file));
+    const file = norm(g.file);
+    const sm = /places\/([^/]+)\/stops\/([^/]+)\/guide\.([a-z]{2})\.json$/.exec(file);
+    if (sm) {
+      if (sm[1] !== g.value.placeSlug) {
+        err(g.file, "placeSlug", `El placeSlug '${g.value.placeSlug}' no coincide con la carpeta '${sm[1]}'`);
+      }
+      if (sm[3] !== g.value.language) {
+        err(g.file, "language", `El idioma '${g.value.language}' no coincide con el archivo '${sm[3]}'`);
+      }
+      if (!g.value.stop) {
+        err(g.file, "stop", 'Las guías de stops/<punto>/ deben declarar "stop": { "order": n }');
+      }
+      if (!SLUG_REGEX.test(sm[2])) {
+        err(g.file, "", `Slug inválido en la carpeta '${sm[2]}': solo minúsculas, números y guiones (kebab-case)`);
+      }
+      const expected = `${sm[1]}-${sm[2]}-${g.value.language}`;
+      if (g.value.slug !== expected) {
+        err(g.file, "slug", `El slug de un punto interno debe ser '${expected}'`);
+      }
+      continue;
+    }
+    const m = /places\/([^/]+)\/guide\.([a-z]{2})\.json$/.exec(file);
     if (m) {
       if (m[1] !== g.value.placeSlug) {
         err(g.file, "placeSlug", `El placeSlug '${g.value.placeSlug}' no coincide con la carpeta '${m[1]}'`);
       }
       if (m[2] !== g.value.language) {
         err(g.file, "language", `El idioma '${g.value.language}' no coincide con el archivo '${m[2]}'`);
+      }
+      if (g.value.stop) {
+        err(g.file, "stop", 'La guía general no lleva "stop"; los puntos internos van en stops/<punto>/guide.<idioma>.json');
       }
     }
   }
@@ -83,10 +122,19 @@ export function validateContentSet(input: ContentSetInput): ContentSetResult {
   }
   const guideBySlug = new Map<string, Parsed<GuideContent>>();
   const guideByPlaceLang = new Map<string, Parsed<GuideContent>>();
+  const stopByPlaceLangOrder = new Map<string, Parsed<GuideContent>>();
   for (const g of guides) {
     const prev = guideBySlug.get(g.value.slug);
     if (prev) err(g.file, "slug", `Slug de guía duplicado: '${g.value.slug}' (ya usado en ${prev.file})`);
     else guideBySlug.set(g.value.slug, g);
+    if (g.value.stop) {
+      const okey = `${g.value.placeSlug}/${g.value.language}/${g.value.stop.order}`;
+      const prevSt = stopByPlaceLangOrder.get(okey);
+      if (prevSt) {
+        err(g.file, "stop.order", `Orden repetido: el punto '${g.value.slug}' usa el mismo orden que '${prevSt.value.slug}' (en ${prevSt.file})`);
+      } else stopByPlaceLangOrder.set(okey, g);
+      continue;
+    }
     const key = `${g.value.placeSlug}/${g.value.language}`;
     const prevPl = guideByPlaceLang.get(key);
     if (prevPl) {

@@ -11,6 +11,10 @@ en el orden lugares → guías → rutas. Por defecto es un **dry-run**: no escr
 2. `pnpm test` valida todo `content/` (errores como `archivo › campo: mensaje`).
 3. Generar el audio con `pnpm tts:kokoro` ([tts.md](./tts.md)): `audio-long.mp3` y, opcional, `audio-short.mp3` en la
    carpeta del lugar. Declararlos en la guía: `"audio": { "long": "audio-long.mp3" }`.
+   Los puntos internos de un sitio (#53) van en `content/places/<slug>/stops/<punto>/guide.es.json`; el
+   importador los lee y su audio (`audio-long.mp3`) vive en la carpeta del punto. Un punto renombrado deja
+   su guía antigua como huérfana con el mismo orden: el importador nunca borra, y el desempate al leer es
+   por título.
 4. Revisar el plan: `pnpm content-import --email <yo>`.
 5. Escribir: `pnpm content-import --email <yo> --commit`.
 
@@ -41,7 +45,7 @@ sesión una vez en la app). Nunca se lee un `userId` del contenido.
 | | `unchanged` | Idéntico; no se escribe |
 | lugar | `adopt` | El slug no existe, pero el `osm` o el `wikidata` coincide con un lugar `origin = 'osm'` o `'wikipedia'` del usuario: se actualiza ese lugar (slug nuevo, `origin = 'curated'`) conservando su `id` |
 | guía | `stale` | `contentVersion` menor que el de la DB; bloquea (ver `--force`) |
-| cualquiera | `invalid` | Conflicto: osm o wikidata ya usado por otro lugar curado, guía duplicada para el lugar (también si una guía existente pasa a un lugar que ya tiene guía en ese idioma), o depende de un recurso inválido |
+| cualquiera | `invalid` | Conflicto: osm o wikidata ya usado por otro lugar curado, guía general duplicada para el lugar (también si una guía existente pasa a un lugar que ya tiene guía general en ese idioma; los puntos internos no chocan), o depende de un recurso inválido |
 
 Audio, por guía y variante (`long`/`short`), solo si la guía declara `audio.<variante>`:
 
@@ -87,10 +91,13 @@ un `--commit` con audios por subir termina con código 2 antes de escribir nada.
 C=rumbo-pg-$RANDOM; P=55433
 docker run --rm -d --name $C -e POSTGRES_PASSWORD=pg -p $P:5432 postgres:17-alpine
 until docker exec $C pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
-for f in scripts/db/local-neon-auth-stub.sql drizzle/0000_domain_schema.sql drizzle/0001_route_constraints.sql; do
-  docker exec -i $C psql -U postgres -v ON_ERROR_STOP=1 < $f; done
+docker exec -i $C psql -U postgres -v ON_ERROR_STOP=1 < scripts/db/local-neon-auth-stub.sql
 docker exec -i $C psql -U postgres -c "alter table neon_auth.\"user\" add column if not exists email text; update neon_auth.\"user\" set email='yo@example.com' where id='00000000-0000-4000-8000-000000000001'"
+# Exporta las dos: drizzle.config.ts y el CLI cargan .env.local y DATABASE_URL_UNPOOLED tiene
+# prioridad, así que sin ella tocarías la base real.
 export DATABASE_URL="postgres://postgres:pg@localhost:$P/postgres"
+export DATABASE_URL_UNPOOLED="$DATABASE_URL"
+pnpm db:migrate                                       # aplica todas las migraciones
 pnpm content-import --email yo@example.com            # dry-run
 pnpm content-import --email yo@example.com --commit   # escribe
 docker rm -f $C

@@ -27,23 +27,24 @@ Desde la raíz del repo:
 ```bash
 pnpm tts:kokoro                                   # las 12 guías, long y short
 pnpm tts:kokoro --only torres-de-quart --force    # una guía, regenerando
+pnpm tts:kokoro --only lonja-de-la-seda           # la guía general y sus 5 puntos internos (#53)
 pnpm tts:kokoro --voice em_alex --variant short --only torres-de-quart --out-dir /tmp/rumbo-tts-samples/em_alex
 ```
 
 | Flag | Por defecto | Efecto |
 |---|---|---|
 | `--dir` | `content` | Carpeta de contenido |
-| `--only <slug>` | todas | Un lugar (`torres-de-quart`) o su guía (`torres-de-quart-es`) |
+| `--only <slug>` | todas | Un lugar con sus puntos internos (`lonja-de-la-seda`), su guía general (`lonja-de-la-seda-es`) o un punto (`lonja-de-la-seda-torre-y-capilla-es`) |
 | `--variant {long,short,all}` | `all` | Qué guiones generar |
 | `--voice` | `ef_dora` | Voz de Kokoro (avisa si no empieza por `ef_`/`em_`) |
 | `--speed` | `1.0` | Velocidad, entre 0.5 y 2.0 |
 | `--device {cpu,mps}` | `cpu` | Dispositivo de torch |
 | `--force` | no | Regenera aunque el hash coincida |
-| `--out-dir <ruta>` | — | Escribe en `<ruta>/<lugar>/` en vez de la carpeta del lugar (muestras de voces) |
+| `--out-dir <ruta>` | — | Escribe en `<ruta>/<lugar>/` (o `<ruta>/<lugar>/<punto>/`) en vez de la carpeta de la guía (muestras de voces) |
 
 El script sintetiza párrafo a párrafo (0,5 s de pausa entre ellos), codifica con ffmpeg
 (`loudnorm=I=-16:TP=-1.5:LRA=11`, mono, 24 kHz, MP3 a 64 kbps) y termina con una tabla de duración,
-tamaño y tiempo. Código de salida: 0 todo bien, 1 si falló alguna guía, 2 error de uso.
+tamaño y tiempo. Los MP3 de un punto interno se escriben en `stops/<punto>/` (solo `audio-long.mp3`: los puntos no llevan guion corto). Tras generarlos hay que declarar `"audio": { "long": "audio-long.mp3" }` en la guía del punto y reimportar. Código de salida: 0 todo bien, 1 si falló alguna guía, 2 error de uso.
 
 ### Idempotencia
 
@@ -167,6 +168,6 @@ ls -lh content/places/<slug>/
 
 ## Nombres que espera RB-3
 
-Exactamente `audio-long.mp3` y `audio-short.mp3` en la carpeta del lugar, y la guía declarando
+Exactamente `audio-long.mp3` y `audio-short.mp3` en la carpeta de la guía (la del lugar o `stops/<punto>/`), y la guía declarando
 `"audio": { "long": "audio-long.mp3", "short": "audio-short.mp3" }` (`short` opcional). Si regeneras el
 audio por un cambio de guion, sube `contentVersion`. Los MP3/WAV están en `.gitignore`.

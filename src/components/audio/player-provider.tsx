@@ -26,7 +26,12 @@ import {
   type Track,
 } from "@/lib/player";
 
-export type QueueHandlers = { onPrevious?: () => void; onNext?: () => void };
+export type QueueHandlers = {
+  onPrevious?: () => void;
+  onNext?: () => void;
+  /** Al terminar la pista (p. ej. encadenar la siguiente de la cola). */
+  onEnded?: () => void;
+};
 
 export type PlayerContextValue = PlayerState & {
   hasPrevious: boolean;
@@ -325,6 +330,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (track) clearPosition(track.id);
       setPlaybackState("paused");
       updatePositionState(audio);
+      queueRef.current.onEnded?.();
     };
     const onError = () => {
       if (!trackRef.current) return;

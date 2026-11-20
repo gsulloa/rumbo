@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, exists, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { guides, places, visits } from "@/db/schema";
 
@@ -13,7 +13,13 @@ export function hasGuideExpr(db: Db, userId: string) {
   const guideOfPlace = db
     .select({ one: sql`1` })
     .from(guides)
-    .where(and(eq(guides.placeId, places.id), eq(guides.userId, userId)));
+    .where(
+      and(
+        eq(guides.placeId, places.id),
+        eq(guides.userId, userId),
+        isNull(guides.stopPosition),
+      ),
+    );
   return sql<boolean>`${exists(guideOfPlace)}`.mapWith(Boolean);
 }
 

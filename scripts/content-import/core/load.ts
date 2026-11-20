@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { ContentError } from "../../../src/lib/content/common.ts";
 import {
+  guideFolder,
   validateContentSet,
   type ContentFile,
   type ContentSetInput,
@@ -71,6 +72,33 @@ async function readDir(dir: string): Promise<ReadResult> {
       for (const f of files.filter((n) => /^guide\.[a-z]{2}\.json$/.test(n))) {
         await readJson(join(folder, f), `${rel}/${f}`, input.guides, errors);
       }
+      const stopsDir = join(folder, "stops");
+      if (await exists(stopsDir)) {
+        const stops = (await readdir(stopsDir, { withFileTypes: true }))
+          .filter((e) => e.isDirectory())
+          .map((e) => e.name)
+          .sort();
+        for (const stop of stops) {
+          const stopFiles = (await readdir(join(stopsDir, stop)))
+            .filter((n) => /^guide\.[a-z]{2}\.json$/.test(n))
+            .sort();
+          if (stopFiles.length === 0) {
+            errors.push({
+              file: `${rel}/stops/${stop}`,
+              path: "",
+              message: "Falta guide.es.json en el punto interno",
+            });
+          }
+          for (const f of stopFiles) {
+            await readJson(
+              join(stopsDir, stop, f),
+              `${rel}/stops/${stop}/${f}`,
+              input.guides,
+              errors,
+            );
+          }
+        }
+      }
     }
   }
 
@@ -104,7 +132,7 @@ export async function loadContent(
     if (opts.skipAudio || !g.audio) continue;
     for (const variant of ["long", "short"] as const) {
       if (!g.audio[variant]) continue;
-      const path = join(dir, "places", g.placeSlug, AUDIO_FILES[variant]);
+      const path = join(dir, guideFolder(g), AUDIO_FILES[variant]);
       if (await exists(path)) {
         audio.push({
           guideSlug: g.slug,

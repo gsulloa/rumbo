@@ -232,6 +232,28 @@ BEGIN
   ELSE
     RAISE NOTICE 'SKIP 13f: u1 y u2 son iguales';
   END IF;
+
+  -- 14. puntos internos (#53): una guía general por (lugar, idioma) y N puntos con stop_position >= 1
+  INSERT INTO guides (user_id, place_id, slug, language, title, summary, body, script_long, content_hash)
+    VALUES (u1, p_llo, 'llotja-de-la-seda-es', 'es', 'Llotja', 'Resumen', 'Cuerpo', 'Guion', 'hash-a');
+  RAISE NOTICE 'PASS 14a: guía general';
+  BEGIN
+    INSERT INTO guides (user_id, place_id, slug, language, title, summary, body, script_long, content_hash)
+      VALUES (u1, p_llo, 'llotja-dup-es', 'es', 'Otra general', 'Resumen', 'Cuerpo', 'Guion', 'hash-b');
+    RAISE NOTICE 'FAIL 14b: segunda guía general aceptada';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23505' THEN RAISE NOTICE 'PASS 14b: segunda guía general (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 14b: %', SQLSTATE; END IF;
+  END;
+  INSERT INTO guides (user_id, place_id, slug, language, title, summary, body, script_long, content_hash, stop_position)
+    VALUES (u1, p_llo, 'llotja-sala-es', 'es', 'Sala', 'Resumen', 'Cuerpo', 'Guion', 'hash-c', 1);
+  RAISE NOTICE 'PASS 14c: punto interno junto a la guía general';
+  BEGIN
+    INSERT INTO guides (user_id, place_id, slug, language, title, summary, body, script_long, content_hash, stop_position)
+      VALUES (u1, p_llo, 'llotja-cero-es', 'es', 'Cero', 'Resumen', 'Cuerpo', 'Guion', 'hash-d', 0);
+    RAISE NOTICE 'FAIL 14d: stop_position 0 aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 14d: stop_position 0 (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 14d: %', SQLSTATE; END IF;
+  END;
 END $$;
 
 ROLLBACK;

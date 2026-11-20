@@ -10,6 +10,7 @@
 // - Los triggers de propiedad (RB004) y el advisory lock del anidamiento viven en
 //   drizzle/0002_owner_checks.sql. Con ellos la DB valida que las referencias cruzadas de las
 //   tablas hijas sean del mismo usuario.
+// - guides.stop_position: NULL = guía general (única por lugar e idioma); >= 1 = punto interno (#53).
 // - origin = 'wikipedia' exige wikidata_id (QID); único parcial (user_id, wikidata_id) (#49).
 import { relations, sql } from "drizzle-orm";
 import {
@@ -121,11 +122,16 @@ export const guides = pgTable(
     sources: jsonb("sources").$type<PlaceSource[]>().notNull().default(sql`'[]'::jsonb`),
     contentVersion: integer("content_version").notNull().default(1),
     contentHash: text("content_hash").notNull(),
+    // NULL = guía general; >= 1 = punto interno (orden recomendado) (#53).
+    stopPosition: integer("stop_position"),
     ...timestamps(),
   },
   (t) => [
     unique("guides_user_slug_unique").on(t.userId, t.slug),
-    unique("guides_place_language_unique").on(t.placeId, t.language),
+    uniqueIndex("guides_place_language_overview_unique")
+      .on(t.placeId, t.language)
+      .where(sql`${t.stopPosition} is null`),
+    check("guides_stop_position_min", sql`${t.stopPosition} >= 1`),
     index("guides_user_place_idx").on(t.userId, t.placeId),
     check("guides_content_version_min", sql`${t.contentVersion} >= 1`),
     check("guides_slug_format", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),

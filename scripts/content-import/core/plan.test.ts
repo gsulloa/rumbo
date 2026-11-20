@@ -191,13 +191,48 @@ describe("buildPlan", () => {
   });
 });
 
+describe("buildPlan: puntos internos", () => {
+  const LONJA = "lonja-de-la-seda";
+
+  /** Snapshot con solo las guías generales (sin puntos) del seed. */
+  function dbWithoutStops(): DbSnapshot {
+    const db = snapshotOf(seed);
+    db.guides = db.guides.filter((g) => g.stopPosition === null);
+    return db;
+  }
+
+  it("los puntos de la Lonja van en create, sin invalid", () => {
+    const plan = buildPlan(seed, dbWithoutStops(), OPTS);
+    const stops = plan.guides.filter((s) => s.values.stopPosition !== null);
+    assert.ok(stops.length >= 5);
+    for (const s of stops) assert.equal(s.action, "create", s.slug);
+    assert.equal(plan.guides.filter((s) => s.action === "invalid").length, 0);
+    assert.equal(plan.blocking, false);
+  });
+
+  it("una segunda guía general del mismo lugar e idioma sigue siendo invalid", () => {
+    const overview = seed.guides.find((g) => g.placeSlug === LONJA && !g.stop)!;
+    const dup = { ...overview, slug: "lonja-duplicada-es" };
+    const content = clone(seed, {
+      guides: [...seed.guides, dup],
+      guideHashes: new Map([...seed.guideHashes, ["lonja-duplicada-es", "x"]]),
+    });
+    const plan = buildPlan(content, dbWithoutStops(), OPTS);
+    assert.equal(plan.guides.find((s) => s.slug === "lonja-duplicada-es")!.action, "invalid");
+    assert.equal(plan.blocking, true);
+  });
+});
+
 describe("selectOnly", () => {
   it("ruta con hijas: lugares y guías", () => {
     const sel = selectOnly(seed, "valencia-imprescindible")!;
     assert.equal(sel.routes.length, 2);
     assert.equal(sel.places.length, 5);
-    assert.equal(sel.guides.length, 5);
-    assert.equal(sel.guideHashes.size, 5);
+    // 5 guías generales + los puntos internos de los lugares elegidos (la Lonja).
+    const stops = seed.guides.filter((g) => g.stop && sel.places.some((p) => p.slug === g.placeSlug));
+    assert.ok(stops.length >= 5);
+    assert.equal(sel.guides.length, 5 + stops.length);
+    assert.equal(sel.guideHashes.size, 5 + stops.length);
   });
   it("slug inexistente", () => {
     assert.equal(selectOnly(seed, "no-existe"), null);
