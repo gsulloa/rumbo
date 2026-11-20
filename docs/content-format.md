@@ -86,7 +86,7 @@ La ficha del lugar renderiza `body` como markdown en el servidor; el guion del r
 Un sitio grande puede tener partes con guía propia (p. ej. la Sala de Contratación de la Lonja). Cada punto es una guía adicional del mismo lugar; el sitio sigue siendo una sola parada en rutas y viajes. Reglas:
 
 - El slug es `<placeSlug>-<punto>-<idioma>` (p. ej. `lonja-de-la-seda-torre-y-capilla-es`), con `<punto>` igual al nombre de la carpeta.
-- `script.long` de 120–450 palabras (objetivo 150–300), sin `script.short`; solo `audio.long` (`audio-long.mp3` en la carpeta del punto).
+- `script.long` de 120–450 palabras (objetivo 200–350), sin `script.short`; solo `audio.long` (`audio-long.mp3` en la carpeta del punto).
 - Los órdenes (`stop.order`) no se repiten dentro de un lugar e idioma. El `title` del punto es el que se muestra.
 - La guía general no lleva `stop`. Un punto sin audio declarado se muestra como «Audio pendiente».
 - Los puntos no tienen coordenadas en este corte.
