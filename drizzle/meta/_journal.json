@@ -36,6 +36,20 @@
       "when": 1795194798846,
       "tag": "0004_site_stops",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795203464640,
+      "tag": "0005_content_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795203465072,
+      "tag": "0006_content_requests_owner",
+      "breakpoints": true
     }
   ]
 }
