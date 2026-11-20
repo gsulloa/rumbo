@@ -36,9 +36,9 @@ function clone(c: LoadedContent, patch: Partial<LoadedContent>): LoadedContent {
 describe("buildPlan", () => {
   it("seed con base vacía: todo create", () => {
     const plan = buildPlan(seed, EMPTY, OPTS);
-    assert.equal(plan.places.filter((s) => s.action === "create").length, 12);
-    assert.equal(plan.guides.filter((s) => s.action === "create").length, 12);
-    assert.equal(plan.routes.filter((s) => s.action === "create").length, 2);
+    assert.equal(plan.places.filter((s) => s.action === "create").length, seed.places.length);
+    assert.equal(plan.guides.filter((s) => s.action === "create").length, seed.guides.length);
+    assert.equal(plan.routes.filter((s) => s.action === "create").length, seed.routes.length);
     const slugs = plan.routes.map((s) => s.slug);
     assert.ok(slugs.indexOf("valencia-historica") < slugs.indexOf("valencia-imprescindible"));
     assert.equal(plan.blocking, false);

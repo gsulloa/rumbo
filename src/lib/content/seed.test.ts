@@ -6,6 +6,23 @@ import { fileURLToPath } from "node:url";
 import { countWords, formatContentErrors } from "./common.ts";
 import { validateContentSet, type ContentFile } from "./content-set.ts";
 
+const ORIGINAL_SEED = [
+  "basilica-de-los-desamparados",
+  "catedral-de-valencia",
+  "iglesia-de-san-nicolas",
+  "lonja-de-la-seda",
+  "mercado-central",
+  "palacio-marques-de-dos-aguas",
+  "plaza-de-la-virgen",
+  "plaza-del-ayuntamiento",
+  "plaza-redonda",
+  "puente-de-la-trinidad",
+  "torres-de-quart",
+  "torres-de-serranos",
+];
+const CV_BOX = { minLat: 37.8, maxLat: 40.8, minLng: -1.6, maxLng: 0.7 };
+const ISSUE_52 = "revisado #52";
+
 const root = fileURLToPath(new URL("../../../content/", import.meta.url));
 
 function readJson(rel: string): ContentFile {
@@ -37,6 +54,10 @@ test("seed: lugares con guía", () => {
   assert.equal(guides.length, places.length);
 });
 
+test("seed: entre 80 y 120 lugares", () => {
+  assert.ok(places.length >= 80 && places.length <= 120);
+});
+
 test("seed: rutas con anidamiento", () => {
   assert.ok(routes.length >= 2);
   assert.ok(
@@ -44,16 +65,50 @@ test("seed: rutas con anidamiento", () => {
   );
 });
 
-test("seed: lugares dentro de Ciutat Vella y visita ≤ 200 min", () => {
+test("seed: lugares dentro de la Comunitat Valenciana", () => {
   assert.ok(result.ok);
   if (!result.ok) return;
-  let total = 0;
   for (const p of result.places) {
+    const { lat, lng } = p.location;
+    assert.ok(
+      lat >= CV_BOX.minLat && lat <= CV_BOX.maxLat && lng >= CV_BOX.minLng && lng <= CV_BOX.maxLng,
+      `${p.slug}: fuera de la Comunitat Valenciana (¿lat/lng invertidos?)`,
+    );
+  }
+});
+
+test("seed: centro histórico original dentro de Ciutat Vella y visita ≤ 200 min", () => {
+  assert.ok(result.ok);
+  if (!result.ok) return;
+  const original = result.places.filter((p) => ORIGINAL_SEED.includes(p.slug));
+  assert.equal(original.length, ORIGINAL_SEED.length, "faltan lugares del seed original");
+  let total = 0;
+  for (const p of original) {
     assert.ok(p.location.lat >= 39.465 && p.location.lat <= 39.485, `${p.slug}: lat fuera de rango`);
     assert.ok(p.location.lng >= -0.39 && p.location.lng <= -0.365, `${p.slug}: lng fuera de rango`);
     total += p.estimatedVisitMinutes;
   }
   assert.ok(total <= 200, `suma de visitas ${total} > 200`);
+});
+
+test("#52: guías nuevas con el estándar de la issue", () => {
+  assert.ok(result.ok);
+  if (!result.ok) return;
+  for (const g of result.guides) {
+    if (!g.metadata.generatedBy.includes(ISSUE_52)) continue;
+    const long = countWords(g.script.long);
+    assert.ok(long >= 450 && long <= 540, `${g.slug}: script.long tiene ${long} palabras`);
+    assert.ok(g.script.short !== undefined, `${g.slug}: falta script.short`);
+    const short = countWords(g.script.short ?? "");
+    assert.ok(short >= 130 && short <= 170, `${g.slug}: script.short tiene ${short} palabras`);
+    assert.ok(g.sources.length >= 2, `${g.slug}: ${g.sources.length} fuentes (mínimo 2)`);
+    assert.ok(g.audio === undefined, `${g.slug}: no debe declarar audio`);
+    assert.ok(!/\d/.test(g.script.long + (g.script.short ?? "")), `${g.slug}: el script contiene dígitos`);
+    assert.ok(
+      g.body.includes("## Notas") && g.body.includes("Revisado ("),
+      `${g.slug}: el body no tiene ## Notas con «Revisado (»`,
+    );
+  }
 });
 
 test("seed: script.long entre 300 y 550 palabras", () => {
