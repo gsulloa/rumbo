@@ -202,6 +202,36 @@ BEGIN
   ELSE
     RAISE NOTICE 'FAIL 12b: la visita no quedó con trip_id nulo';
   END IF;
+
+  -- 13. lugares de Wikipedia (#49): dedupe por (user_id, wikidata_id), checks de origen y formato
+  INSERT INTO places (user_id, slug, name, lat, lng, origin, wikidata_id) VALUES (u1, 'torres-de-serranos-wd-q1192737', 'Torres de Serranos', 39.4791, -0.3759, 'wikipedia', 'Q1192737');
+  RAISE NOTICE 'PASS 13a: wikipedia con QID';
+  BEGIN
+    INSERT INTO places (user_id, slug, name, lat, lng, origin, wikidata_id) VALUES (u1, 'otra-wd', 'Otra', 1, 1, 'wikipedia', 'Q1192737');
+    RAISE NOTICE 'FAIL 13b: QID duplicado aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23505' THEN RAISE NOTICE 'PASS 13b: QID duplicado (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 13b: %', SQLSTATE; END IF;
+  END;
+  BEGIN
+    INSERT INTO places (user_id, slug, name, lat, lng, origin) VALUES (u1, 'wiki-sin-qid', 'Sin QID', 1, 1, 'wikipedia');
+    RAISE NOTICE 'FAIL 13c: wikipedia sin QID aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 13c: wikipedia sin QID (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 13c: %', SQLSTATE; END IF;
+  END;
+  BEGIN
+    INSERT INTO places (user_id, slug, name, lat, lng, wikidata_id) VALUES (u1, 'qid-malo', 'QID malo', 1, 1, 'X12');
+    RAISE NOTICE 'FAIL 13d: QID inválido aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 13d: QID inválido (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 13d: %', SQLSTATE; END IF;
+  END;
+  INSERT INTO places (user_id, slug, name, lat, lng, wikidata_id) VALUES (u1, 'curado-con-qid', 'Curado', 1, 1, 'Q42');
+  RAISE NOTICE 'PASS 13e: curado con QID distinto';
+  IF u1 <> u2 THEN
+    INSERT INTO places (user_id, slug, name, lat, lng, origin, wikidata_id) VALUES (u2, 'torres-de-serranos-wd-q1192737', 'Torres de Serranos', 39.4791, -0.3759, 'wikipedia', 'Q1192737');
+    RAISE NOTICE 'PASS 13f: mismo QID en otro usuario';
+  ELSE
+    RAISE NOTICE 'SKIP 13f: u1 y u2 son iguales';
+  END IF;
 END $$;
 
 ROLLBACK;

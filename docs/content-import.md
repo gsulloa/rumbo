@@ -39,9 +39,9 @@ sesión una vez en la app). Nunca se lee un `userId` del contenido.
 | lugar / guía / ruta | `create` | No existe en la DB (por slug) |
 | | `update` | Existe y algún campo difiere (la columna `cambios` los lista); el `id` no cambia |
 | | `unchanged` | Idéntico; no se escribe |
-| lugar | `adopt` | El slug no existe, pero el `osm` coincide con un lugar `origin = 'osm'` del usuario: se actualiza ese lugar (slug nuevo, `origin = 'curated'`) conservando su `id` |
+| lugar | `adopt` | El slug no existe, pero el `osm` o el `wikidata` coincide con un lugar `origin = 'osm'` o `'wikipedia'` del usuario: se actualiza ese lugar (slug nuevo, `origin = 'curated'`) conservando su `id` |
 | guía | `stale` | `contentVersion` menor que el de la DB; bloquea (ver `--force`) |
-| cualquiera | `invalid` | Conflicto: osm ya usado por otro lugar curado, guía duplicada para el lugar (también si una guía existente pasa a un lugar que ya tiene guía en ese idioma), o depende de un recurso inválido |
+| cualquiera | `invalid` | Conflicto: osm o wikidata ya usado por otro lugar curado, guía duplicada para el lugar (también si una guía existente pasa a un lugar que ya tiene guía en ese idioma), o depende de un recurso inválido |
 
 Audio, por guía y variante (`long`/`short`), solo si la guía declara `audio.<variante>`:
 

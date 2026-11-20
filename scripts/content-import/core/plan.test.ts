@@ -85,6 +85,27 @@ describe("buildPlan", () => {
     assert.equal(bad.blocking, true);
   });
 
+  it("wikidata: adopt si el existente es wikipedia, invalid si es curated con otro slug", () => {
+    const places = seed.places.map((p, i) => (i === 0 ? { ...p, wikidata: "Q1192737" } : p));
+    const content = clone(seed, { places });
+    const slug = places[0].slug;
+    const wdRow = {
+      ...placeValuesFromContent(places[0]),
+      id: "wd-id",
+      slug: "x-wd-q1192737",
+      origin: "wikipedia" as const,
+    };
+    const adopt = buildPlan(content, { ...EMPTY, places: [wdRow] }, OPTS);
+    const step = adopt.places.find((s) => s.slug === slug)!;
+    assert.equal(step.action, "adopt");
+    assert.equal(step.existingId, "wd-id");
+    assert.ok(step.changed.includes("slug"));
+
+    const bad = buildPlan(content, { ...EMPTY, places: [{ ...wdRow, origin: "curated" }] }, OPTS);
+    assert.equal(bad.places.find((s) => s.slug === slug)!.action, "invalid");
+    assert.equal(bad.blocking, true);
+  });
+
   it("guía stale y --force", () => {
     const db = snapshotOf(seed);
     db.guides[0].contentVersion = 2;

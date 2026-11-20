@@ -65,6 +65,7 @@ export const placeContentSchema = z.strictObject({
   photos: z.array(photoSchema).optional(),
   sources: sourcesSchema,
   osm: osmSchema.optional(),
+  wikidata: z.string().regex(/^Q[1-9]\d*$/, { error: "Wikidata: QID tipo Q1192737" }).optional(),
 });
 
 export type PlaceContent = z.infer<typeof placeContentSchema>;

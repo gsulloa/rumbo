@@ -39,6 +39,7 @@ export function placeValuesFromContent(p: PlaceContent): PlaceValues {
     origin: "curated",
     osmType: p.osm?.type ?? null,
     osmId: p.osm?.id ?? null,
+    wikidataId: p.wikidata ?? null,
   };
 }
 
@@ -83,6 +84,7 @@ function changedFields<N extends object, P extends object>(
 const PLACE_FIELDS = [
   "name", "summary", "lat", "lng", "address", "city", "country", "categories",
   "sources", "photos", "estimatedVisitMinutes", "origin", "osmType", "osmId",
+  "wikidataId",
 ] as const satisfies readonly (keyof PlaceValues)[];
 
 const GUIDE_FIELDS = [
@@ -96,6 +98,10 @@ function osmMessage(v: PlaceValues, other: DbPlace): string {
   return `osm ${v.osmType}/${v.osmId} ya está en el lugar '${other.slug}'`;
 }
 
+function wikidataMessage(v: PlaceValues, other: DbPlace): string {
+  return `wikidata ${v.wikidataId} ya está en el lugar '${other.slug}'`;
+}
+
 function planPlaces(content: LoadedContent, db: DbSnapshot): PlaceStep[] {
   const steps: PlaceStep[] = [];
   for (const p of [...content.places].sort(bySlug)) {
@@ -105,6 +111,10 @@ function planPlaces(content: LoadedContent, db: DbSnapshot): PlaceStep[] {
       values.osmId !== null
         ? db.places.find((x) => x.osmType === values.osmType && x.osmId === values.osmId)
         : undefined;
+    const byWiki =
+      values.wikidataId !== null
+        ? db.places.find((x) => x.wikidataId === values.wikidataId)
+        : undefined;
     const base = { kind: "place" as const, slug: p.slug, values, error: null, changed: [] as string[] };
 
     if (bySlugRow) {
@@ -112,14 +122,23 @@ function planPlaces(content: LoadedContent, db: DbSnapshot): PlaceStep[] {
         steps.push({ ...base, action: "invalid", existingId: bySlugRow.id, error: osmMessage(values, byOsm) });
         continue;
       }
+      if (byWiki && byWiki.id !== bySlugRow.id) {
+        steps.push({ ...base, action: "invalid", existingId: bySlugRow.id, error: wikidataMessage(values, byWiki) });
+        continue;
+      }
       const changed = changedFields(values, bySlugRow, [...PLACE_FIELDS]);
       steps.push({ ...base, action: changed.length === 0 ? "unchanged" : "update", existingId: bySlugRow.id, changed });
-    } else if (byOsm) {
-      if (byOsm.origin === "osm") {
-        const changed = ["slug", ...changedFields(values, byOsm, [...PLACE_FIELDS])];
-        steps.push({ ...base, action: "adopt", existingId: byOsm.id, changed });
+    } else if (byOsm && byWiki && byOsm.id !== byWiki.id) {
+      const error = `${osmMessage(values, byOsm)}; ${wikidataMessage(values, byWiki)}`;
+      steps.push({ ...base, action: "invalid", existingId: null, error });
+    } else if (byOsm ?? byWiki) {
+      const target = (byOsm ?? byWiki)!;
+      if (target.origin !== "curated") {
+        const changed = ["slug", ...changedFields(values, target, [...PLACE_FIELDS])];
+        steps.push({ ...base, action: "adopt", existingId: target.id, changed });
       } else {
-        steps.push({ ...base, action: "invalid", existingId: null, error: osmMessage(values, byOsm) });
+        const error = byOsm ? osmMessage(values, byOsm) : wikidataMessage(values, byWiki!);
+        steps.push({ ...base, action: "invalid", existingId: null, error });
       }
     } else {
       steps.push({ ...base, action: "create", existingId: null });
