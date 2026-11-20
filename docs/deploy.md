@@ -57,7 +57,7 @@ O copia `.env.example` a `.env.local` y rellena las 4 variables a mano. Nunca co
 
 ## 7. Migraciones
 
-Las migraciones están en `drizzle/` (8 tablas de dominio + trigger de anidamiento). Requiere Neon Auth habilitado (las FK apuntan a `neon_auth.user`).
+Las migraciones están en `drizzle/` (8 tablas de dominio + trigger de anidamiento + triggers de propiedad). Requiere Neon Auth habilitado (las FK apuntan a `neon_auth.user`).
 
 **Dev** (primera vez, cuando exista la base de Neon):
 
@@ -74,6 +74,25 @@ Las migraciones están en `drizzle/` (8 tablas de dominio + trigger de anidamien
 4. Borra o restaura `.env.local` si apunta a producción.
 
 Aplica la migración en producción **antes** de mergear RB-3, RB-6, RB-8, RB-12 o RB-13.
+
+### 0002_owner_checks (#41)
+
+1. Es compatible hacia atrás con el código: se puede aplicar antes o después del merge.
+2. Comprobación previa opcional, solo lectura (tiene que dar 0; de todos modos la migración aborta sola si encuentra violaciones):
+
+   ```bash
+   PGOPTIONS='-c default_transaction_read_only=on' psql "$DATABASE_URL_UNPOOLED" -c "
+   select (select count(*) from route_items ri join routes r on r.id = ri.route_id join places p on p.id = ri.place_id where p.user_id <> r.user_id)
+        + (select count(*) from trip_items ti join trips t on t.id = ti.trip_id join places p on p.id = ti.place_id where p.user_id <> t.user_id)
+        + (select count(*) from trip_items ti join trips t on t.id = ti.trip_id join routes r on r.id = ti.route_id where r.user_id <> t.user_id)
+        + (select count(*) from guides g join places p on p.id = g.place_id where p.user_id <> g.user_id)
+        + (select count(*) from visits v join places p on p.id = v.place_id where p.user_id <> v.user_id)
+        + (select count(*) from visits v join trips t on t.id = v.trip_id where t.user_id <> v.user_id) as violaciones"
+   ```
+
+3. Producción: los mismos pasos 1–4 de "Producción" (`vercel env pull …`, comprobar host, `pnpm db:migrate`, limpiar `.env.local`).
+4. Verificación: `psql "$DATABASE_URL_UNPOOLED" -c "select tgname from pg_trigger where not tgisinternal order by 1"` tiene que listar `guides_owner`, `route_items_nesting`, `route_items_owner`, `trip_items_owner` y `visits_owner`. Luego `scripts/db/verify-schema.sql` (hace ROLLBACK; con un solo usuario los casos 9 y 11 dan SKIP).
+5. Rollback manual si hiciera falta: `DROP TRIGGER … ; DROP FUNCTION …` de los 4 triggers nuevos y volver a crear `route_items_check_nesting` con el cuerpo de `0001`.
 
 Nunca ejecutes `scripts/db/local-neon-auth-stub.sql` contra Neon (solo para Postgres local).
 

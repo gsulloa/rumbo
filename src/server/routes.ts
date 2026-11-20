@@ -17,6 +17,11 @@ import {
 // `userId` siempre viene de `requireUser()` en el llamador, nunca del cliente.
 // `route_items` no tiene `user_id`: siempre se consulta con join a `routes` filtrado por usuario.
 
+// Tope de rutas que se leen por pantalla (listRoutes, getRouteGraph, getRouteEditorData) y en
+// validateWrite, ordenadas por updated_at desc. Para una app personal está lejos de alcanzarse.
+// Si un usuario pasa de 300, las más antiguas desaparecen del listado y validateWrite responde
+// "La ruta no existe." al editarlas, o "Una de las rutas no existe o no es tuya." al anidarlas.
+// Si se alcanza, paginar el listado y validar solo las rutas referenciadas (no subir el tope).
 const MAX_ROUTES = 300;
 const MAX_LIBRARY_PLACES = 500;
 
@@ -267,6 +272,14 @@ function writeErrorMessage(err: unknown): string {
   }
 }
 
+// Carrera conocida: validateWrite (un db.batch de lectura) y la escritura de createRoute/updateRoute
+// (otro db.batch) son transacciones distintas, porque neon-http no tiene transacciones interactivas.
+// Entre ambas, otra pestaña puede cambiar el grafo. La integridad la garantiza la DB, no esta
+// validación: FK restrict (23503), únicos (23505), check route_items_not_self, trigger de
+// anidamiento RB001–RB003 (serializado por usuario con advisory lock) y triggers de propiedad
+// RB004 (drizzle/0001 y 0002). writeErrorMessage traduce esos errores. En el peor caso, el usuario
+// ve un error; nunca quedan datos inconsistentes. Dos pestañas editando la misma ruta: gana la
+// última escritura.
 /** Devuelve un mensaje de error o `null` si el borrador es válido para este usuario. */
 async function validateWrite(
   userId: string,

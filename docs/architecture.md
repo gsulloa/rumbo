@@ -219,7 +219,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 
 ## Modelo de datos
 
-8 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` custom).
+8 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` y `0002_owner_checks` custom).
 
 ### Convenciones comunes
 - `id uuid` (`gen_random_uuid()`).
@@ -227,7 +227,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 - `created_at` / `updated_at` `timestamptz`.
 - Coordenadas `lat` / `lng` `double precision` en grados decimales WGS84 (`[lng, lat]` en GeoJSON y MapLibre). `Bbox = [west, south, east, north]`.
 - Las tablas hijas (`guide_audios`, `route_items`, `trip_items`) no tienen `user_id`: heredan el dueño del padre y se consultan siempre con join al padre filtrado por `user_id`.
-- La DB no garantiza que `place_id`/`route_id` de ítems y visitas sean del mismo usuario (salvo `RB003` en anidamiento de rutas): lo garantiza `src/server/*`.
+- La DB valida que las referencias cruzadas sean del mismo usuario con triggers `BEFORE INSERT/UPDATE` (`drizzle/0002_owner_checks.sql`, código `RB004`): `route_items.place_id`, `trip_items.place_id`, `trip_items.route_id`, `guides.place_id`, `visits.place_id` y `visits.trip_id`, además de `RB003` en `route_items.child_route_id`. Se eligieron triggers y no FK compuestas `(id, user_id)` porque `route_items`/`trip_items` no tienen `user_id` y añadirlo obligaría a cambiar columnas y todos los inserts. Límite: no reaccionan a un cambio de `user_id` en el padre (la app nunca lo cambia). `trips.current_place_id` todavía no está cubierto. `src/server/*` sigue validando antes de escribir; los triggers son la segunda línea.
 
 ### Entidades
 
@@ -250,7 +250,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 - `visits.trip_id` y `trips.current_place_id`: **set null** (borrar un viaje conserva las visitas).
 
 ### Anidamiento de rutas
-Un solo nivel. El trigger `route_items_nesting` rechaza con códigos propios: `RB001` (la ruta hija ya contiene rutas), `RB002` (la ruta padre ya es hija de otra), `RB003` (la ruta hija es de otro usuario). El check `route_items_not_self` impide que una ruta se contenga a sí misma. Con un nivel no hay ciclos; la validación genérica vive en la lib de RB-4 y en el servidor de RB-8. `routeNestingErrorMessage` (`src/db/route-nesting.ts`) traduce estos errores a español.
+Un solo nivel. El trigger `route_items_nesting` rechaza con códigos propios: `RB001` (la ruta hija ya contiene rutas), `RB002` (la ruta padre ya es hija de otra), `RB003` (la ruta hija es de otro usuario). El check `route_items_not_self` impide que una ruta se contenga a sí misma. Con un nivel no hay ciclos; la validación genérica vive en la lib de RB-4 y en el servidor de RB-8. `routeNestingErrorMessage` (`src/db/route-nesting.ts`) traduce estos errores a español. Desde `0002`, el trigger toma `pg_advisory_xact_lock(1001, hashtext(user_id))` antes de comprobar, para que dos altas concurrentes del mismo usuario no creen dos niveles. Los códigos `RB001`–`RB004` se traducen en `routeNestingErrorMessage`.
 
 ### Reordenar = `db.batch` con únicos diferidos
 `neon-http` no tiene transacciones interactivas; `db.batch([...])` es una transacción no interactiva. `(route_id, position)` y `(trip_id, position)` son `DEFERRABLE INITIALLY DEFERRED` y se validan al commit (no sirven como árbitro de `ON CONFLICT`). Ejemplo: `db.batch([db.update(routeItems).set({ position: 1 }).where(...), db.update(routeItems).set({ position: 0 }).where(...)])`. Estos únicos no están en `schema.ts` (Drizzle no soporta `deferrable`); viven en `drizzle/0001_route_constraints.sql`.
