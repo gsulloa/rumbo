@@ -12,6 +12,7 @@ import {
   selectWikiHighlights,
   wikiCellCenter,
   wikiCellsForBbox,
+  wikiMissingCells,
   type WikiPlace,
 } from "@/lib/wiki-geosearch";
 
@@ -50,17 +51,14 @@ export function useWikiHighlights(params: { view: MapView | null; active: boolea
     return { bbox, ...wikiCellsForBbox(bbox, WIKI_MAX_CELLS_PER_VIEW) };
   }, [active, w, s, e, n, zoom]);
 
-  const missingKey = useMemo(
-    () => (plan ? plan.cells.filter((k) => !cellCache.has(k)).join("|") : ""),
-    // `net.version` fuerza releer la caché tras cada respuesta.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [plan, net.version],
-  );
   const cellsKey = plan?.cells.join("|") ?? "";
+  // Se lee en cada render; `net.version` fuerza el re-render tras cada respuesta.
+  const hasMissing = plan ? wikiMissingCells(plan.cells, (k) => cellCache.has(k)).length > 0 : false;
 
   useEffect(() => {
-    if (!missingKey) return;
-    const missing = missingKey.split("|");
+    if (!cellsKey) return;
+    const missing = wikiMissingCells(cellsKey.split("|"), (k) => cellCache.has(k));
+    if (missing.length === 0) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       void (async () => {
@@ -93,7 +91,7 @@ export function useWikiHighlights(params: { view: MapView | null; active: boolea
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [cellsKey, missingKey]);
+  }, [cellsKey]);
 
   const places = useMemo(() => {
     if (!plan) return EMPTY;
@@ -112,7 +110,7 @@ export function useWikiHighlights(params: { view: MapView | null; active: boolea
 
   let status: WikiHighlightsStatus;
   if (!plan) status = "idle";
-  else if (!missingKey) status = "ready";
+  else if (!hasMissing) status = "ready";
   else status = net.status === "done" ? "loading" : net.status;
 
   return { places, status, truncated: plan?.truncated ?? false };

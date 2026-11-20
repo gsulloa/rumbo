@@ -124,6 +124,15 @@ export const useOsmLayer: ExploreLayer = ({
     () => (focusActive && focus && tile ? matchWikiToOsm(focus, pois) : null),
     [focusActive, focus, tile, pois],
   );
+  const focusInView =
+    focus !== null &&
+    view !== null &&
+    focus.lng >= view.bbox[0] &&
+    focus.lng <= view.bbox[2] &&
+    focus.lat >= view.bbox[1] &&
+    focus.lat <= view.bbox[3];
+  const focusStale = focus !== null && (selectedId !== null || (view !== null && !focusInView));
+  if (focusStale) setFocus(null); // ajuste de estado durante el render (patrón de React)
   const handledRef = useRef(0);
   useEffect(() => {
     if (!focus || !focusMatch || handledRef.current === focus.at) return;

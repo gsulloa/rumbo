@@ -9,6 +9,7 @@ import {
   wikiCellKey,
   wikiCellsForBbox,
   wikiLabel,
+  wikiMissingCells,
 } from "./wiki-geosearch.ts";
 import type { OsmPoi } from "./overpass.ts";
 
@@ -97,4 +98,10 @@ test("matchWikiToOsm", () => {
   const lonja = { lat: 39.4744, lng: -0.3786, title: "Lonja de la Seda" };
   assert.equal(matchWikiToOsm(lonja, [osm("Llotja de la Seda", 39.4744 + 0.00018, -0.3786)])?.name, "Llotja de la Seda");
   assert.equal(matchWikiToOsm(lonja, [osm("Llotja de la Seda", 39.4744 + 0.0036, -0.3786)]), null);
+});
+
+test("wikiMissingCells filtra las celdas ya cacheadas y conserva el orden", () => {
+  const cached = new Set(["b"]);
+  assert.deepEqual(wikiMissingCells(["a", "b", "c"], (k) => cached.has(k)), ["a", "c"]);
+  assert.deepEqual(wikiMissingCells(["b"], (k) => cached.has(k)), []);
 });

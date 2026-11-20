@@ -55,6 +55,11 @@ export function wikiCellsForBbox(
   return { cells: all.slice(0, max).map((c) => c.key), truncated: all.length > max };
 }
 
+/** Celdas de la vista que aún no están en caché, conservando el orden. */
+export function wikiMissingCells(cells: string[], has: (key: string) => boolean): string[] {
+  return cells.filter((k) => !has(k));
+}
+
 export function buildGeosearchUrl(center: LatLng): string {
   return (
     WIKI_API_URL +
