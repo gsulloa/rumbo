@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { routeNestingErrorMessage } from "@/db/route-nesting";
@@ -8,10 +8,12 @@ import {
   guideAudios,
   guides,
   places,
+  routes,
   type ContentRequestKind,
   type ContentRequestStatus,
 } from "@/db/schema";
 import { encodeRequestCursor } from "@/lib/content-requests";
+import { MAX_OPEN_ROUTE_REQUESTS, parseRouteBrief, type RouteBrief } from "@/lib/route-requests";
 
 // userId siempre viene de requireUser(); ids del cliente solo identifican, nunca autorizan.
 // Lugares y guías son catálogo común (se validan como existentes, sin filtro de usuario); las
@@ -75,6 +77,70 @@ export async function createContentRequest(
   }
 }
 
+export type CreateRouteRequestInput = {
+  note: string;
+  brief: RouteBrief;
+  startPlaceId: string | null;
+};
+export type CreateRouteRequestResult = { ok: true } | { ok: false; error: string };
+
+export async function createRouteRequest(
+  userId: string,
+  input: CreateRouteRequestInput,
+): Promise<CreateRouteRequestResult> {
+  const db = getDb();
+  // Sin dedup por texto: límite de abiertas por usuario (conteo previo; un doble envío simultáneo puede dejar una más).
+  const countQuery = db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(contentRequests)
+    .where(
+      and(
+        eq(contentRequests.userId, userId),
+        eq(contentRequests.kind, "route"),
+        inArray(contentRequests.status, ["pending", "in_progress"]),
+      ),
+    );
+
+  let openCount: number;
+  let startExists = true;
+  if (input.startPlaceId) {
+    const [[c], placeRows] = await db.batch([
+      countQuery,
+      db.select({ id: places.id }).from(places).where(eq(places.id, input.startPlaceId)).limit(1),
+    ]);
+    openCount = c?.n ?? 0;
+    startExists = placeRows.length > 0;
+  } else {
+    const [c] = await countQuery;
+    openCount = c?.n ?? 0;
+  }
+  if (openCount >= MAX_OPEN_ROUTE_REQUESTS) {
+    return {
+      ok: false,
+      error:
+        "Ya tienes 3 solicitudes de ruta abiertas. Espera a que se procesen o cancela alguna en Solicitudes.",
+    };
+  }
+  if (!startExists) return { ok: false, error: "El lugar de partida no existe." };
+
+  try {
+    await db.insert(contentRequests).values({
+      userId,
+      kind: "route",
+      placeId: input.startPlaceId,
+      guideId: null,
+      note: input.note,
+      routeBrief: input.brief,
+    });
+    return { ok: true };
+  } catch (err) {
+    const message = routeNestingErrorMessage(err);
+    if (message) return { ok: false, error: message };
+    console.error("createRouteRequest failed", err);
+    return { ok: false, error: "No se pudo guardar la solicitud. Intenta de nuevo." };
+  }
+}
+
 export type ContentRequestListItem = {
   id: string;
   kind: ContentRequestKind;
@@ -83,7 +149,9 @@ export type ContentRequestListItem = {
   error: string | null;
   createdAt: Date;
   completedAt: Date | null;
-  place: { slug: string; name: string };
+  place: { slug: string; name: string } | null;
+  route: { id: string; name: string } | null;
+  brief: RouteBrief | null;
   guide: { title: string; stopPosition: number | null } | null;
 };
 
@@ -104,12 +172,16 @@ export async function listContentRequests(
       completedAt: contentRequests.completedAt,
       placeSlug: places.slug,
       placeName: places.name,
+      routeBrief: contentRequests.routeBrief,
+      routeId: routes.id,
+      routeName: routes.name,
       guideTitle: guides.title,
       guideStopPosition: guides.stopPosition,
       hasGuide: guides.id,
     })
     .from(contentRequests)
-    .innerJoin(places, eq(places.id, contentRequests.placeId))
+    .leftJoin(places, eq(places.id, contentRequests.placeId))
+    .leftJoin(routes, eq(routes.id, contentRequests.routeId))
     .leftJoin(guides, eq(guides.id, contentRequests.guideId))
     .where(
       and(
@@ -134,7 +206,12 @@ export async function listContentRequests(
       error: r.error,
       createdAt: r.createdAt,
       completedAt: r.completedAt,
-      place: { slug: r.placeSlug, name: r.placeName },
+      place:
+        r.placeSlug !== null && r.placeName !== null
+          ? { slug: r.placeSlug, name: r.placeName }
+          : null,
+      route: r.routeId && r.routeName !== null ? { id: r.routeId, name: r.routeName } : null,
+      brief: r.kind === "route" ? parseRouteBrief(r.routeBrief) : null,
       guide:
         r.hasGuide && r.guideTitle !== null
           ? { title: r.guideTitle, stopPosition: r.guideStopPosition }

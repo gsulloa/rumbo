@@ -7,7 +7,7 @@
 -- Si `SET ROLE rumbo_app` falla por falta de membresía: GRANT rumbo_app TO CURRENT_USER (solo para
 -- esta prueba) y repetir.
 -- Cada caso imprime PASS, FAIL o SKIP. Esperado: ningún FAIL.
--- Para añadir un caso (p. ej. #84, 4h): copia el patrón de 4f dentro del bloque de casos.
+-- Para añadir un caso: copia el patrón de 4f dentro del bloque de casos.
 BEGIN;
 SELECT set_config('rb.u1', :'u1', true), set_config('rb.u2', :'u2', true);
 
@@ -129,6 +129,13 @@ BEGIN
     RAISE NOTICE 'FAIL 2h: UPDATE de estado en content_requests aceptado';
   EXCEPTION WHEN OTHERS THEN
     IF SQLSTATE = '42501' THEN RAISE NOTICE 'PASS 2h: UPDATE de estado en content_requests (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 2h: % %', SQLSTATE, SQLERRM; END IF;
+  END;
+  -- 2m. UPDATE de route_id en content_requests (#84)
+  BEGIN
+    UPDATE content_requests SET route_id = NULL;
+    RAISE NOTICE 'FAIL 2m: UPDATE de route_id en content_requests aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '42501' THEN RAISE NOTICE 'PASS 2m: UPDATE de route_id en content_requests (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 2m: % %', SQLSTATE, SQLERRM; END IF;
   END;
   -- 2i. UPDATE en user_places
   BEGIN
@@ -262,7 +269,18 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'FAIL 4f: % %', SQLSTATE, SQLERRM;
   END;
-  -- 4h. (reservado: #84 añade aquí la solicitud kind = 'route' con el mismo patrón que 4f)
+  -- 4h. solicitud de ruta (#84): crear, leer y cancelar (el trigger lee routes bajo RLS)
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, note, route_brief) VALUES (u1, 'route', 'Ruta de prueba larga', '{"area":{"name":"X","center":{"lat":1,"lng":1},"bbox":[0,0,2,2]},"durationMinutes":null,"mode":"walk","theme":null}') RETURNING id INTO x;
+    IF x IS NULL THEN RAISE EXCEPTION 'no insertó'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM content_requests WHERE id = x AND user_id = u1 AND kind::text = 'route') THEN RAISE EXCEPTION 'no se puede leer'; END IF;
+    DELETE FROM content_requests WHERE id = x AND user_id = u1;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n <> 1 THEN RAISE EXCEPTION 'filas=%', n; END IF;
+    RAISE NOTICE 'PASS 4h: solicitud de ruta: crear, leer y cancelar';
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'FAIL 4h: % %', SQLSTATE, SQLERRM;
+  END;
 
   -- 5. Trigger de propiedad (RB004) con el rol restringido: ruta ajena en un viaje propio (antes de 4g)
   IF u1 = u2 THEN

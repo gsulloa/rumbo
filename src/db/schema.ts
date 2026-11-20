@@ -15,6 +15,7 @@
 //   `drizzle/0007_global_catalog.sql`.
 // - guides.stop_position: NULL = guía general (única por lugar e idioma); >= 1 = punto interno (#53).
 // - content_requests (#67): solicitudes de contenido; abierta única por (place_id, kind) (#80).
+//   kind route (#84): place_id opcional, route_brief y route_id; trigger vigente en drizzle/0009_route_requests.sql
 // - Rol de la app `rumbo_app` (#82): GRANTs y RLS de routes/route_items en drizzle/0008_app_role.sql.
 //   No declarar políticas en Drizzle. Toda tabla nueva necesita su GRANT explícito en la migración
 //   que la crea (SELECT ya llega por ALTER DEFAULT PRIVILEGES; INSERT/UPDATE/DELETE no).
@@ -36,6 +37,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { RouteBrief } from "../lib/route-requests.ts";
 import { neonAuthUser } from "./neon-auth";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
@@ -61,7 +63,7 @@ export const placeOrigin = pgEnum("place_origin", ["curated", "osm", "wikipedia"
 export const osmType = pgEnum("osm_type", ["node", "way", "relation"]);
 export const audioVariant = pgEnum("audio_variant", ["long", "short"]);
 export const visitStatus = pgEnum("visit_status", ["visited", "skipped"]);
-export const contentRequestKind = pgEnum("content_request_kind", ["guide", "stops", "audio"]);
+export const contentRequestKind = pgEnum("content_request_kind", ["guide", "stops", "audio", "route"]);
 export const contentRequestStatus = pgEnum("content_request_status", [
   "pending",
   "in_progress",
@@ -304,10 +306,12 @@ export const contentRequests = pgTable(
     id: id(),
     userId: userId(),
     kind: contentRequestKind("kind").notNull(),
-    placeId: uuid("place_id")
-      .notNull()
-      .references(() => places.id, { onDelete: "cascade" }),
+    // Obligatorio salvo en route (lugar de partida opcional, #84).
+    placeId: uuid("place_id").references(() => places.id, { onDelete: "cascade" }),
     guideId: uuid("guide_id").references(() => guides.id, { onDelete: "cascade" }),
+    // Resultado de una solicitud route: ruta curada creada por el worker (#85).
+    routeId: uuid("route_id").references(() => routes.id, { onDelete: "set null" }),
+    routeBrief: jsonb("route_brief").$type<RouteBrief>(),
     note: text("note"),
     status: contentRequestStatus("status").notNull().default("pending"),
     error: text("error"),
@@ -318,7 +322,7 @@ export const contentRequests = pgTable(
   (t) => [
     uniqueIndex("content_requests_open_place_unique")
       .on(t.placeId, t.kind)
-      .where(sql`${t.kind} <> 'audio' and ${t.status} in ('pending', 'in_progress')`),
+      .where(sql`${t.kind} in ('guide', 'stops') and ${t.status} in ('pending', 'in_progress')`),
     uniqueIndex("content_requests_open_audio_unique")
       .on(t.guideId)
       .where(sql`${t.kind} = 'audio' and ${t.status} in ('pending', 'in_progress')`),
@@ -326,6 +330,17 @@ export const contentRequests = pgTable(
     check("content_requests_audio_guide", sql`(${t.kind} = 'audio') = (${t.guideId} is not null)`),
     check("content_requests_note_length", sql`char_length(${t.note}) <= 500`),
     check("content_requests_error_length", sql`char_length(${t.error}) <= 2000`),
+    check("content_requests_place_required", sql`${t.kind}::text = 'route' or ${t.placeId} is not null`),
+    check("content_requests_route_brief", sql`(${t.kind}::text = 'route') = (${t.routeBrief} is not null)`),
+    check(
+      "content_requests_route_note",
+      sql`${t.kind}::text <> 'route' or coalesce(char_length(btrim(${t.note})), 0) >= 10`,
+    ),
+    check("content_requests_route_result", sql`${t.routeId} is null or ${t.kind}::text = 'route'`),
+    check(
+      "content_requests_route_brief_shape",
+      sql`jsonb_typeof(${t.routeBrief}) = 'object' and octet_length(${t.routeBrief}::text) <= 4000`,
+    ),
   ],
 );
 
@@ -388,6 +403,7 @@ export const visitsRelations = relations(visits, ({ one }) => ({
 export const contentRequestsRelations = relations(contentRequests, ({ one }) => ({
   place: one(places, { fields: [contentRequests.placeId], references: [places.id] }),
   guide: one(guides, { fields: [contentRequests.guideId], references: [guides.id] }),
+  route: one(routes, { fields: [contentRequests.routeId], references: [routes.id] }),
 }));
 
 export type Place = typeof places.$inferSelect;

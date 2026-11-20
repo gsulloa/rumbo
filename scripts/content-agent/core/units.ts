@@ -43,7 +43,7 @@ const queueSchema = z.object({
   requests: z.array(
     z.object({
       id: z.uuid(),
-      kind: z.enum(["guide", "stops", "audio"]),
+      kind: z.enum(["guide", "stops", "audio", "route"]),
       note: z.string().nullable(),
       place: z.object({ slug: z.string().min(1) }),
     }),

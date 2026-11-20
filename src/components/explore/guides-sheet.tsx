@@ -81,6 +81,12 @@ export function GuidesSheet({ place }: { place: GuidedPlaceMarker }) {
             >
               Ver ficha
             </Link>
+            <Link
+              href={`/rutas/solicitar?desde=${place.id}`}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Solicitar ruta desde aquí
+            </Link>
             <SavePlaceButton key={`${data.id}-${data.saved}`} placeId={data.id} saved={data.saved} size="sm" />
             <AddToTripButton placeId={place.id} name={place.name} />
             <DirectionsLink lat={place.lat} lng={place.lng} />

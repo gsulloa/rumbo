@@ -15,6 +15,8 @@ DECLARE
   r_a uuid; r_b uuid; r_c uuid; r_d uuid;
   r_cur uuid; p_x uuid; t_a uuid; t_x uuid; v_a uuid;
   g_llo uuid; g_stop uuid; cr_a uuid;
+  cr_r uuid; r_cur2 uuid; cr_g uuid;
+  brief jsonb := '{"area":{"name":"Valencia","center":{"lat":39.47,"lng":-0.37},"bbox":[-0.42,39.44,-0.33,39.5]},"durationMinutes":240,"mode":"walk","theme":null}';
 BEGIN
   INSERT INTO places (slug, name, lat, lng) VALUES ('catedral-de-valencia', 'Catedral de Valencia', 39.4755, -0.3753) RETURNING id INTO p_cat;
   INSERT INTO places (slug, name, lat, lng) VALUES ('llotja-de-la-seda', 'Llotja de la Seda', 39.4744, -0.3784) RETURNING id INTO p_llo;
@@ -348,6 +350,61 @@ BEGIN
   ELSE
     RAISE NOTICE 'PASS 17: sin user_id en places/guides';
   END IF;
+
+  -- 18. solicitudes de ruta (#84): place_id opcional, route_brief, route_id curada (RB004), índice abierto solo guide/stops
+  INSERT INTO content_requests (user_id, kind, note, route_brief) VALUES (u1, 'route', 'Ruta de un día por Valencia', brief) RETURNING id INTO cr_r;
+  RAISE NOTICE 'PASS 18a: solicitud route';
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, note, route_brief) VALUES (u1, 'route', 'corta', brief);
+    RAISE NOTICE 'FAIL 18b: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 18b: nota corta (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 18b: %', SQLSTATE; END IF;
+  END;
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, note) VALUES (u1, 'route', 'Ruta de un día por Valencia');
+    RAISE NOTICE 'FAIL 18c: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 18c: route sin route_brief (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 18c: %', SQLSTATE; END IF;
+  END;
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, place_id) VALUES (u1, 'guide', NULL);
+    RAISE NOTICE 'FAIL 18d: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 18d: guide sin lugar (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 18d: %', SQLSTATE; END IF;
+  END;
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, place_id, note, route_brief) VALUES (u1, 'stops', p_tor, NULL, brief);
+    RAISE NOTICE 'FAIL 18e: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 18e: route_brief fuera de route (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 18e: %', SQLSTATE; END IF;
+  END;
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, place_id, note, route_brief) VALUES (u1, 'route', p_tor, 'Ruta desde las Torres', brief);
+    INSERT INTO content_requests (user_id, kind, place_id, note, route_brief) VALUES (u1, 'route', p_tor, 'Otra ruta desde las Torres', brief);
+    RAISE NOTICE 'PASS 18f: dos route abiertas con el mismo lugar de partida';
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'FAIL 18f: %', SQLSTATE;
+  END;
+  BEGIN
+    UPDATE content_requests SET route_id = r_c WHERE id = cr_r;
+    RAISE NOTICE 'FAIL 18g: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = 'RB004' THEN RAISE NOTICE 'PASS 18g: route_id de ruta propia (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 18g: %', SQLSTATE; END IF;
+  END;
+  BEGIN
+    INSERT INTO routes (user_id, slug, name) VALUES (NULL, 'curada-18', 'Curada 18') RETURNING id INTO r_cur2;
+    UPDATE content_requests SET status = 'done', route_id = r_cur2 WHERE id = cr_r;
+    RAISE NOTICE 'PASS 18h: route_id de ruta curada';
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'FAIL 18h: %', SQLSTATE;
+  END;
+  BEGIN
+    SELECT id INTO cr_g FROM content_requests WHERE kind = 'guide' AND status = 'pending' AND place_id = p_tor LIMIT 1;
+    UPDATE content_requests SET route_id = r_cur2 WHERE id = cr_g;
+    RAISE NOTICE 'FAIL 18i: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 18i: route_id en una guide (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 18i: %', SQLSTATE; END IF;
+  END;
 END $$;
 
 ROLLBACK;

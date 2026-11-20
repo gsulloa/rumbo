@@ -261,6 +261,18 @@ La fila de `drizzle.__drizzle_migrations` de `0008` se deja: borrarla solo harí
 
 **Verificación local (solo Docker):** con `scripts/db/local-neon-auth-stub.sql`, `pnpm db:migrate` y luego `scripts/db/verify-app-role.sql` (todo `PASS`). Para probar el login real: `ALTER ROLE rumbo_app WITH LOGIN PASSWORD 'app-local'`.
 
+### 0009_route_requests (#84)
+
+La migración es **aditiva y compatible hacia atrás**: el código anterior no lee las columnas nuevas y no hay solicitudes `route` hasta desplegar la UI. No necesita GRANTs nuevos (`0008` concede `INSERT, DELETE` en `content_requests` a nivel de tabla). Lo ejecuta el orquestador o el dueño tras `VERDICT: WORKS`; el coder no toca Neon.
+
+1. `vercel env pull .env.local --environment=production` y comprueba el host de `DATABASE_URL_UNPOOLED`.
+2. `pnpm db:migrate` desde la rama, antes del merge.
+3. Verifica: `psql "$DATABASE_URL_UNPOOLED" -c "select enum_range(null::content_request_kind)"` incluye `route`, y `psql "$DATABASE_URL_UNPOOLED" -c "\d content_requests"` muestra `route_id`, `route_brief` y los checks.
+4. Merge (squash). Con el deploy en `Ready`, smoke test: pedir una ruta en `/rutas/solicitar` y verla en `/solicitudes`.
+5. Rollback: `git revert` del merge (la migración puede quedarse; es aditiva). Si hiciera falta revertir el schema: `delete from content_requests where kind::text = 'route'`, quitar checks, columnas y el índice nuevo; el valor del enum no se puede quitar sin recrear el tipo y no molesta.
+
+**Verificación local (solo Docker):** `pnpm db:migrate`, `scripts/db/verify-schema.sql` (casos 18a–18i) y `scripts/db/verify-app-role.sql` (4h, 2m), todo `PASS`.
+
 ### Si una migración aborta
 
 Cuando un precheck de la migración (`RAISE EXCEPTION`, p. ej. el de `0002_owner_checks`) aborta, `drizzle-kit migrate` sale con código 1 pero no imprime el mensaje de Postgres.

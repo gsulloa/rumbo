@@ -1,12 +1,14 @@
 // Lógica pura de las solicitudes de contenido (#67): etiquetas, cursor y búsqueda de abiertas.
+// route (#84): ruta curada nueva, sin lugar obligatorio.
 // Sin imports de DB ni de React (lo cargan los tests con `node --test`).
 import { z } from "zod";
 
-export type RequestKind = "guide" | "stops" | "audio";
+export type PlaceRequestKind = "guide" | "stops" | "audio";
+export type RequestKind = PlaceRequestKind | "route";
 export type RequestStatus = "pending" | "in_progress" | "done" | "failed";
 export type OpenRequest = {
   id: string;
-  kind: RequestKind;
+  kind: PlaceRequestKind;
   guideId: string | null;
   status: RequestStatus;
   /** true si la abrió el usuario actual; false si fue otra persona (no se expone quién). */
@@ -23,12 +25,13 @@ export const REQUEST_KIND_LABEL: Record<RequestKind, string> = {
   guide: "Guía",
   stops: "Puntos internos",
   audio: "Audio",
+  route: "Ruta",
 };
 
 /** Solicitud abierta (pending/in_progress) del tipo dado; para audio, de esa guía. */
 export function openRequestFor(
   open: readonly OpenRequest[],
-  kind: RequestKind,
+  kind: PlaceRequestKind,
   guideId?: string | null,
 ): OpenRequest | null {
   return (
