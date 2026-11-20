@@ -50,6 +50,7 @@ Decisiones ya tomadas para features futuras (todavía no instaladas):
 | `pnpm db:migrate` | Aplica migraciones |
 | `pnpm db:studio` | Drizzle Studio |
 | `pnpm content-import` | Importa `content/` (lugares, guías, rutas) a la DB y audios a Blob; dry-run salvo `--commit` (ver `docs/content-import.md`) |
+| `pnpm content-worker` | Procesa solicitudes de contenido: cola, aplicar guías, generar y subir audio; dry-run salvo `--commit` (ver `docs/content-worker.md`) |
 
 ## Pipeline de agentes
 
