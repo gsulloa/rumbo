@@ -10,7 +10,8 @@ import { flattenTrip, type RouteNode, type TripItemRef } from "@/lib/route-tree"
 import { getRouteEditorData, getRouteGraph, type RouteGraphRoute } from "@/server/routes";
 
 // `userId` siempre viene de `requireUser()`; `trip_items` no tiene `user_id`:
-// siempre con join/subconsulta a `trips` filtrado por usuario.
+// siempre con join/subconsulta a `trips` filtrado por usuario. Los lugares son catálogo común (sin
+// filtro de usuario); las rutas de un viaje son propias o curadas (vía `getRouteGraph`).
 
 const MAX_TRIPS = 100;
 
@@ -113,8 +114,8 @@ function routeIdsOf(items: readonly TripItemRef[]): string[] {
   return [...new Set(items.flatMap((i) => (i.kind === "route" ? [i.routeId] : [])))];
 }
 
-function placeColumns(db: Db, userId: string) {
-  const hasGuide = hasGuideExpr(db, userId);
+function placeColumns(db: Db) {
+  const hasGuide = hasGuideExpr(db);
   return db
     .select({
       id: places.id,
@@ -159,9 +160,7 @@ async function validateWrite(
   const routeIds = routeIdsOf(input.items);
   const [graph, placeRows, tripRows] = await Promise.all([
     routeIds.length > 0 ? getRouteGraph(userId, routeIds) : { routes: [], places: [] },
-    placeColumns(db, userId).where(
-      and(eq(places.userId, userId), placeIds.length > 0 ? inArray(places.id, placeIds) : sql`false`),
-    ),
+    placeColumns(db).where(placeIds.length > 0 ? inArray(places.id, placeIds) : sql`false`),
     tripId
       ? db
           .select({ id: trips.id })
@@ -173,7 +172,7 @@ async function validateWrite(
   if (tripId && tripRows.length === 0) return { error: "El viaje no existe." };
   const ownedPlaces = new Set(placeRows.map((p) => p.id));
   if (placeIds.some((id) => !ownedPlaces.has(id))) {
-    return { error: "Uno de los lugares no existe o no es tuyo." };
+    return { error: "Uno de los lugares no existe." };
   }
   const ownedRoutes = new Set(graph.routes.map((r) => r.id));
   if (routeIds.some((id) => !ownedRoutes.has(id))) {
@@ -282,10 +281,21 @@ export async function getTripDetail(userId: string, id: string): Promise<TripDet
       .innerJoin(trips, eq(trips.id, tripItems.tripId))
       .where(and(eq(tripItems.tripId, id), eq(trips.userId, userId)))
       .orderBy(asc(tripItems.position)),
-    placeColumns(db, userId).where(
-      and(
-        eq(places.userId, userId),
-        inArray(places.id, db.select({ id: tripItems.placeId }).from(tripItems).where(eq(tripItems.tripId, id))),
+    placeColumns(db).where(
+      inArray(
+        places.id,
+        db
+          .select({ id: tripItems.placeId })
+          .from(tripItems)
+          .where(
+            inArray(
+              tripItems.tripId,
+              db
+                .select({ id: trips.id })
+                .from(trips)
+                .where(and(eq(trips.id, id), eq(trips.userId, userId))),
+            ),
+          ),
       ),
     ),
     db
@@ -335,7 +345,7 @@ export async function getTripEditorData(
   tripId: string | null,
 ): Promise<TripEditorData | null> {
   const [editor, detail] = await Promise.all([
-    getRouteEditorData(userId, null),
+    getRouteEditorData(userId, null, { includeCatalog: true }),
     tripId ? getTripDetail(userId, tripId) : Promise.resolve(null),
   ]);
   if (!editor) return null;

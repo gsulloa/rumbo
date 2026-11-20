@@ -14,6 +14,9 @@ import {
 import { encodeRequestCursor } from "@/lib/content-requests";
 
 // userId siempre viene de requireUser(); ids del cliente solo identifican, nunca autorizan.
+// Lugares y guías son catálogo común (se validan como existentes, sin filtro de usuario); las
+// solicitudes son personales (insert/listado/cancelación con user_id). La abierta es única por
+// lugar+tipo (o por guía) sin importar quién la pidió: `duplicate: true` cubre ambos casos.
 
 export const REQUESTS_PAGE_SIZE = 20;
 
@@ -36,15 +39,8 @@ export async function createContentRequest(
         hasAudio: sql<boolean>`exists (select 1 from ${guideAudios} ga where ga.guide_id = ${guides.id} and ga.variant = 'long' and ga.content_version >= ${guides.contentVersion})`,
       })
       .from(places)
-      .leftJoin(
-        guides,
-        and(
-          eq(guides.id, input.guideId),
-          eq(guides.placeId, places.id),
-          eq(guides.userId, userId),
-        ),
-      )
-      .where(and(eq(places.id, input.placeId), eq(places.userId, userId)))
+      .leftJoin(guides, and(eq(guides.id, input.guideId), eq(guides.placeId, places.id)))
+      .where(eq(places.id, input.placeId))
       .limit(1);
     if (!row) return { ok: false, error: "El lugar no existe." };
     if (!row.guideId) return { ok: false, error: "La guía no existe." };
@@ -53,7 +49,7 @@ export async function createContentRequest(
     const [row] = await db
       .select({ id: places.id })
       .from(places)
-      .where(and(eq(places.id, input.placeId), eq(places.userId, userId)))
+      .where(eq(places.id, input.placeId))
       .limit(1);
     if (!row) return { ok: false, error: "El lugar no existe." };
   }
@@ -113,14 +109,8 @@ export async function listContentRequests(
       hasGuide: guides.id,
     })
     .from(contentRequests)
-    .innerJoin(
-      places,
-      and(eq(places.id, contentRequests.placeId), eq(places.userId, userId)),
-    )
-    .leftJoin(
-      guides,
-      and(eq(guides.id, contentRequests.guideId), eq(guides.userId, userId)),
-    )
+    .innerJoin(places, eq(places.id, contentRequests.placeId))
+    .leftJoin(guides, eq(guides.id, contentRequests.guideId))
     .where(
       and(
         eq(contentRequests.userId, userId),

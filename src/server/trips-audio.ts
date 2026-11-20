@@ -1,14 +1,15 @@
 import "server-only";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { guideAudios, guides } from "@/db/schema";
 import { flattenTrip } from "@/lib/route-tree";
 import { buildTripAudioManifest, type TripAudioManifest } from "@/lib/offline-set";
 import type { TripDetail } from "@/server/trips";
 
-// `userId` siempre viene de `requireUser()`; `trip` viene de getTripDetail(userId, …).
+// `trip` viene de getTripDetail(userId, …) (viaje validado por usuario); las guías son catálogo
+// común (sin filtro de usuario).
 export async function getTripAudioManifest(
-  userId: string,
+  _userId: string,
   trip: Pick<TripDetail, "items" | "routes">,
 ): Promise<TripAudioManifest> {
   const stopPlaceIds = flattenTrip(trip.items, trip.routes).stops.map((s) => s.placeId);
@@ -27,7 +28,7 @@ export async function getTripAudioManifest(
     })
     .from(guideAudios)
     .innerJoin(guides, eq(guides.id, guideAudios.guideId))
-    .where(and(eq(guides.userId, userId), inArray(guides.placeId, unique)))
+    .where(inArray(guides.placeId, unique))
     .orderBy(asc(guides.placeId), asc(guides.language), asc(guideAudios.variant));
 
   return buildTripAudioManifest(stopPlaceIds, rows);

@@ -9,6 +9,8 @@ export type OpenRequest = {
   kind: RequestKind;
   guideId: string | null;
   status: RequestStatus;
+  /** true si la abrió el usuario actual; false si fue otra persona (no se expone quién). */
+  mine: boolean;
 };
 
 export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {

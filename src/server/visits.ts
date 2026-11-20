@@ -118,12 +118,13 @@ async function recordVisit(
   const { tripId } = opts;
 
   if (!tripId) {
-    const owned = await db
+    // El lugar es catálogo común: basta con que exista.
+    const exists = await db
       .select({ id: places.id })
       .from(places)
-      .where(and(eq(places.id, placeId), eq(places.userId, userId)))
+      .where(eq(places.id, placeId))
       .limit(1);
-    if (owned.length === 0) return { ok: false, error: "El lugar no existe." };
+    if (exists.length === 0) return { ok: false, error: "El lugar no existe." };
     try {
       await db.insert(visits).values({ userId, placeId, status, notes });
     } catch (err) {

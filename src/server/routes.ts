@@ -1,10 +1,10 @@
 import "server-only";
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { hasGuideExpr } from "@/server/place-flags";
 import { routeNestingErrorMessage } from "@/db/route-nesting";
-import { places, routeItems, routes, tripItems, trips } from "@/db/schema";
+import { places, routeItems, routes, tripItems, trips, userPlaces } from "@/db/schema";
 import { estimateRouteMinutes } from "@/lib/duration";
 import { buildDraftGraph } from "@/lib/route-editor";
 import {
@@ -15,7 +15,10 @@ import {
 } from "@/lib/route-tree";
 
 // `userId` siempre viene de `requireUser()` en el llamador, nunca del cliente.
-// `route_items` no tiene `user_id`: siempre se consulta con join a `routes` filtrado por usuario.
+// Rutas visibles = propias (`user_id = userId`) + curadas del catálogo (`user_id IS NULL`, solo
+// las escribe el importador). Solo las propias se editan, borran o anidan. `route_items` no tiene
+// `user_id`: siempre se consulta con join a `routes` filtrado por `visibleRoutes`. Los lugares son
+// catálogo común (sin filtro de usuario).
 
 // Tope de rutas que se leen por pantalla (listRoutes, getRouteGraph, getRouteEditorData) y en
 // validateWrite, ordenadas por updated_at desc. Para una app personal está lejos de alcanzarse.
@@ -23,7 +26,8 @@ import {
 // "La ruta no existe." al editarlas, o "Una de las rutas no existe o no es tuya." al anidarlas.
 // Si se alcanza, paginar el listado y validar solo las rutas referenciadas (no subir el tope).
 const MAX_ROUTES = 300;
-const MAX_LIBRARY_PLACES = 500;
+// Lugares que ofrecen los editores: biblioteca + usados por rutas visibles + catálogo con guía.
+const MAX_EDITOR_PLACES = 1000;
 
 export type RoutePlace = {
   id: string;
@@ -38,6 +42,8 @@ export type RouteGraphRoute = RouteNode & {
   walkingSpeedKmh: number;
   updatedAt: Date;
   usedInTrips: number;
+  /** Ruta curada del catálogo (solo lectura). */
+  curated: boolean;
 };
 export type RouteGraph = { routes: RouteGraphRoute[]; places: RoutePlace[] };
 export type RouteSummary = {
@@ -49,6 +55,7 @@ export type RouteSummary = {
   totalMinutes: number;
   usedInRoutes: number;
   usedInTrips: number;
+  curated: boolean;
 };
 export type RouteTreeItem =
   | { kind: "place"; place: RoutePlace }
@@ -71,6 +78,7 @@ export type RouteTree = {
   visitMinutes: number;
   totalMinutes: number;
   usage: RouteUsage;
+  curated: boolean;
 };
 export type RouteEditorData = {
   places: RoutePlace[];
@@ -98,6 +106,11 @@ function isUuid(id: string): boolean {
   return z.uuid().safeParse(id).success;
 }
 
+/** Propias del usuario + curadas del catálogo. */
+function visibleRoutes(userId: string) {
+  return or(eq(routes.userId, userId), isNull(routes.userId));
+}
+
 function routesQuery(db: Db, userId: string) {
   // Subconsultas en campos del select: usar el query builder, no sql`` con columnas (ver #35).
   const tripsUsing = db
@@ -109,6 +122,7 @@ function routesQuery(db: Db, userId: string) {
   return db
     .select({
       id: routes.id,
+      userId: routes.userId,
       name: routes.name,
       description: routes.description,
       walkingSpeedKmh: routes.walkingSpeedKmh,
@@ -116,7 +130,7 @@ function routesQuery(db: Db, userId: string) {
       usedInTrips,
     })
     .from(routes)
-    .where(eq(routes.userId, userId))
+    .where(visibleRoutes(userId))
     .orderBy(desc(routes.updatedAt), asc(routes.id))
     .limit(MAX_ROUTES);
 }
@@ -131,12 +145,12 @@ function itemsQuery(db: Db, userId: string) {
     })
     .from(routeItems)
     .innerJoin(routes, eq(routes.id, routeItems.routeId))
-    .where(eq(routes.userId, userId))
+    .where(visibleRoutes(userId))
     .orderBy(asc(routeItems.routeId), asc(routeItems.position));
 }
 
 function placesQuery(db: Db, userId: string, scope: "referenced" | "all") {
-  const hasGuide = hasGuideExpr(db, userId);
+  const hasGuide = hasGuideExpr(db);
   const base = db
     .select({
       id: places.id,
@@ -147,19 +161,32 @@ function placesQuery(db: Db, userId: string, scope: "referenced" | "all") {
       hasGuide,
     })
     .from(places);
+  // Subconsultas con el query builder: califica las columnas en joins (ver #35).
+  const referencedIds = db
+    .select({ id: routeItems.placeId })
+    .from(routeItems)
+    .innerJoin(routes, eq(routes.id, routeItems.routeId))
+    .where(visibleRoutes(userId));
   if (scope === "all") {
     return base
-      .where(eq(places.userId, userId))
+      .where(
+        or(
+          inArray(
+            places.id,
+            db
+              .select({ id: userPlaces.placeId })
+              .from(userPlaces)
+              .where(eq(userPlaces.userId, userId)),
+          ),
+          inArray(places.id, referencedIds),
+          sql`${hasGuide}`,
+        ),
+      )
       .orderBy(asc(places.name), asc(places.id))
-      .limit(MAX_LIBRARY_PLACES);
+      .limit(MAX_EDITOR_PLACES);
   }
   return base
-    .where(
-      and(
-        eq(places.userId, userId),
-        sql`${places.id} in (select ${routeItems.placeId} from ${routeItems} join ${routes} on ${routes.id} = ${routeItems.routeId} where ${routes.userId} = ${userId})`,
-      ),
-    )
+    .where(inArray(places.id, referencedIds))
     .orderBy(asc(places.name), asc(places.id));
 }
 
@@ -199,6 +226,7 @@ function assembleGraph(
       walkingSpeedKmh: r.walkingSpeedKmh,
       updatedAt: r.updatedAt,
       usedInTrips: r.usedInTrips,
+      curated: r.userId === null,
       items: itemsByRoute.get(r.id) ?? [],
     })),
     places: placeRows.map((p) => ({
@@ -294,36 +322,33 @@ async function validateWrite(
   const placeIds = [
     ...new Set(input.items.flatMap((i) => (i.kind === "place" ? [i.placeId] : []))),
   ];
-  const ownedPlaces = db
+  const existingPlaces = db
     .select({ id: places.id })
     .from(places)
-    .where(
-      and(
-        eq(places.userId, userId),
-        placeIds.length > 0 ? inArray(places.id, placeIds) : sql`false`,
-      ),
-    );
-  const [r, i, owned] = await db.batch([
+    .where(placeIds.length > 0 ? inArray(places.id, placeIds) : sql`false`);
+  const [r, i, existing] = await db.batch([
     routesQuery(db, userId),
     itemsQuery(db, userId),
-    ownedPlaces,
+    existingPlaces,
   ]);
   const graph = assembleGraph(r, i, []);
+  // Solo las rutas propias se editan y anidan; las curadas son de solo lectura.
+  const own = graph.routes.filter((x) => !x.curated);
 
-  if (routeId && !graph.routes.some((x) => x.id === routeId)) return "La ruta no existe.";
+  if (routeId && !own.some((x) => x.id === routeId)) return "La ruta no existe.";
 
-  const ownedIds = new Set(owned.map((p) => p.id));
-  if (placeIds.some((id) => !ownedIds.has(id))) return "Uno de los lugares no existe o no es tuyo.";
+  const existingIds = new Set(existing.map((p) => p.id));
+  if (placeIds.some((id) => !existingIds.has(id))) return "Uno de los lugares no existe.";
 
-  const routeIds = new Set(graph.routes.map((x) => x.id));
+  const ownIds = new Set(own.map((x) => x.id));
   for (const item of input.items) {
-    if (item.kind === "route" && !routeIds.has(item.routeId)) {
+    if (item.kind === "route" && !ownIds.has(item.routeId)) {
       return "Una de las rutas no existe o no es tuya.";
     }
   }
 
   const { graph: simulated } = buildDraftGraph(
-    graph.routes.map(({ id, name, items }) => ({ id, name, items })),
+    own.map(({ id, name, items }) => ({ id, name, items })),
     routeId ?? crypto.randomUUID(),
     input.name,
     input.items,
@@ -352,10 +377,11 @@ export async function listRoutes(userId: string): Promise<RouteSummary[]> {
     totalMinutes: durationOf(r.id, graph).totalMinutes,
     usedInRoutes: parentsOf(r.id, graph).length,
     usedInTrips: r.usedInTrips,
+    curated: r.curated,
   }));
 }
 
-/** Contrato para RB-13: rutas pedidas (del usuario) + sus hijas directas y los lugares que usan. */
+/** Contrato para RB-13: rutas pedidas (propias o curadas) + sus hijas directas y los lugares que usan. */
 export async function getRouteGraph(userId: string, ids: string[]): Promise<RouteGraph> {
   const wanted = new Set(ids.filter(isUuid));
   const graph = await loadGraph(userId, "referenced");
@@ -417,21 +443,24 @@ export async function getRouteTree(userId: string, id: string): Promise<RouteTre
     visitMinutes: duration.visitMinutes,
     totalMinutes: duration.totalMinutes,
     usage: { routes: parentsOf(id, graph), trips: tripRows },
+    curated: route.curated,
   };
 }
 
-// Nota: los lugares referenciados por rutas pero fuera de los 500 de la biblioteca no se
-// ven en el editor; aceptable para uso personal.
+// Nota: los lugares fuera del tope MAX_EDITOR_PLACES no se ven en el editor.
+// Editar exige ruta propia (una curada responde null → 404). `includeCatalog` (solo viajes)
+// incluye también las rutas curadas entre las seleccionables.
 export async function getRouteEditorData(
   userId: string,
   routeId: string | null,
+  opts: { includeCatalog?: boolean } = {},
 ): Promise<RouteEditorData | null> {
   if (routeId !== null && !isUuid(routeId)) return null;
   const graph = await loadGraph(userId, "all");
   let current: RouteEditorData["current"] = null;
   if (routeId !== null) {
     const found = graph.routes.find((r) => r.id === routeId);
-    if (!found) return null;
+    if (!found || found.curated) return null;
     current = {
       id: found.id,
       name: found.name,
@@ -441,7 +470,9 @@ export async function getRouteEditorData(
   }
   return {
     places: graph.places,
-    routes: graph.routes.map(({ id, name, items }) => ({ id, name, items })),
+    routes: (opts.includeCatalog ? graph.routes : graph.routes.filter((r) => !r.curated)).map(
+      ({ id, name, items }) => ({ id, name, items }),
+    ),
     current,
   };
 }
