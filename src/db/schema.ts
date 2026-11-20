@@ -1,4 +1,4 @@
-// Schema de dominio de Rumbo (8 tablas en `public`).
+// Schema de dominio de Rumbo (9 tablas en `public`).
 //
 // Convenciones:
 // - Toda tabla raíz lleva `user_id uuid not null` → `neon_auth.user(id)` on delete cascade.
@@ -11,6 +11,7 @@
 //   drizzle/0002_owner_checks.sql. Con ellos la DB valida que las referencias cruzadas de las
 //   tablas hijas sean del mismo usuario.
 // - guides.stop_position: NULL = guía general (única por lugar e idioma); >= 1 = punto interno (#53).
+// - content_requests (#67): solicitudes de contenido; el trigger de propiedad vive en drizzle/0006_content_requests_owner.sql.
 // - origin = 'wikipedia' exige wikidata_id (QID); único parcial (user_id, wikidata_id) (#49).
 import { relations, sql } from "drizzle-orm";
 import {
@@ -53,6 +54,13 @@ export const placeOrigin = pgEnum("place_origin", ["curated", "osm", "wikipedia"
 export const osmType = pgEnum("osm_type", ["node", "way", "relation"]);
 export const audioVariant = pgEnum("audio_variant", ["long", "short"]);
 export const visitStatus = pgEnum("visit_status", ["visited", "skipped"]);
+export const contentRequestKind = pgEnum("content_request_kind", ["guide", "stops", "audio"]);
+export const contentRequestStatus = pgEnum("content_request_status", [
+  "pending",
+  "in_progress",
+  "done",
+  "failed",
+]);
 
 export const places = pgTable(
   "places",
@@ -271,9 +279,41 @@ export const visits = pgTable(
   (t) => [index("visits_user_place_idx").on(t.userId, t.placeId)],
 );
 
+export const contentRequests = pgTable(
+  "content_requests",
+  {
+    id: id(),
+    userId: userId(),
+    kind: contentRequestKind("kind").notNull(),
+    placeId: uuid("place_id")
+      .notNull()
+      .references(() => places.id, { onDelete: "cascade" }),
+    guideId: uuid("guide_id").references(() => guides.id, { onDelete: "cascade" }),
+    note: text("note"),
+    status: contentRequestStatus("status").notNull().default("pending"),
+    error: text("error"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("content_requests_open_place_unique")
+      .on(t.userId, t.placeId, t.kind)
+      .where(sql`${t.kind} <> 'audio' and ${t.status} in ('pending', 'in_progress')`),
+    uniqueIndex("content_requests_open_audio_unique")
+      .on(t.guideId)
+      .where(sql`${t.kind} = 'audio' and ${t.status} in ('pending', 'in_progress')`),
+    index("content_requests_user_created_idx").on(t.userId, t.createdAt),
+    check("content_requests_audio_guide", sql`(${t.kind} = 'audio') = (${t.guideId} is not null)`),
+    check("content_requests_note_length", sql`char_length(${t.note}) <= 500`),
+    check("content_requests_error_length", sql`char_length(${t.error}) <= 2000`),
+  ],
+);
+
 export const placesRelations = relations(places, ({ many }) => ({
   guides: many(guides),
   visits: many(visits),
+  contentRequests: many(contentRequests),
 }));
 
 export const guidesRelations = relations(guides, ({ one, many }) => ({
@@ -321,6 +361,11 @@ export const visitsRelations = relations(visits, ({ one }) => ({
   trip: one(trips, { fields: [visits.tripId], references: [trips.id] }),
 }));
 
+export const contentRequestsRelations = relations(contentRequests, ({ one }) => ({
+  place: one(places, { fields: [contentRequests.placeId], references: [places.id] }),
+  guide: one(guides, { fields: [contentRequests.guideId], references: [guides.id] }),
+}));
+
 export type Place = typeof places.$inferSelect;
 export type NewPlace = typeof places.$inferInsert;
 export type Guide = typeof guides.$inferSelect;
@@ -341,3 +386,7 @@ export type PlaceOrigin = (typeof placeOrigin.enumValues)[number];
 export type OsmType = (typeof osmType.enumValues)[number];
 export type AudioVariant = (typeof audioVariant.enumValues)[number];
 export type VisitStatus = (typeof visitStatus.enumValues)[number];
+export type ContentRequest = typeof contentRequests.$inferSelect;
+export type NewContentRequest = typeof contentRequests.$inferInsert;
+export type ContentRequestKind = (typeof contentRequestKind.enumValues)[number];
+export type ContentRequestStatus = (typeof contentRequestStatus.enumValues)[number];

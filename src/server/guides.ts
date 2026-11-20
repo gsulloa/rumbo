@@ -1,8 +1,9 @@
 import "server-only";
-import { and, asc, desc, eq, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import {
+  contentRequests,
   guideAudios,
   guides,
   places,
@@ -12,9 +13,16 @@ import {
   type PlaceSource,
 } from "@/db/schema";
 import { SLUG_REGEX } from "@/lib/content/common";
+import type { OpenRequest } from "@/lib/content-requests";
 import { splitSiteGuides } from "@/lib/site-stops";
 
-export type GuideAudioInfo = { variant: AudioVariant; url: string; durationSeconds: number };
+export type GuideAudioInfo = {
+  variant: AudioVariant;
+  url: string;
+  durationSeconds: number;
+  /** Opcional: solo lo rellena getPlaceDetail (para saber si el audio está al día). */
+  contentVersion?: number;
+};
 export type GuideDetail = {
   id: string;
   language: string;
@@ -24,6 +32,7 @@ export type GuideDetail = {
   scriptLong: string;
   scriptShort: string | null;
   sources: PlaceSource[];
+  contentVersion: number;
   /** NULL = guía general; >= 1 = punto interno (#53). */
   stopPosition: number | null;
   /** Orden: long primero, luego short. */
@@ -52,6 +61,8 @@ export type PlaceDetail = Pick<
   guides: GuideDetail[];
   /** Última visita con status 'visited'. */
   lastVisitAt: Date | null;
+  /** Solicitudes de contenido abiertas (pending/in_progress) del usuario para este lugar (#67). */
+  openRequests: OpenRequest[];
 };
 
 // `userId` viene de `requireUser()`; el slug/id del cliente solo identifica, nunca autoriza.
@@ -105,10 +116,11 @@ export async function getPlaceDetail(
           scriptShort: true,
           sources: true,
           stopPosition: true,
+          contentVersion: true,
         },
         with: {
           audios: {
-            columns: { variant: true, url: true, durationSeconds: true },
+            columns: { variant: true, url: true, durationSeconds: true, contentVersion: true },
             orderBy: [asc(guideAudios.variant)],
           },
         },
@@ -119,12 +131,19 @@ export async function getPlaceDetail(
         limit: 1,
         columns: { visitedAt: true },
       },
+      contentRequests: {
+        where: and(
+          eq(contentRequests.userId, userId),
+          inArray(contentRequests.status, ["pending", "in_progress"]),
+        ),
+        columns: { id: true, kind: true, guideId: true, status: true },
+      },
     },
   });
   if (!row) return null;
 
-  const { visits: lastVisits, ...rest } = row;
-  return { ...rest, lastVisitAt: lastVisits[0]?.visitedAt ?? null };
+  const { visits: lastVisits, contentRequests: openRequests, ...rest } = row;
+  return { ...rest, lastVisitAt: lastVisits[0]?.visitedAt ?? null, openRequests };
 }
 
 export function pickGuide(guideList: GuideDetail[], language = "es"): GuideDetail | null {

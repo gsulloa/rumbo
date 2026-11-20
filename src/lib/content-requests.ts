@@ -1,0 +1,73 @@
+// Lógica pura de las solicitudes de contenido (#67): etiquetas, cursor y búsqueda de abiertas.
+// Sin imports de DB ni de React (lo cargan los tests con `node --test`).
+import { z } from "zod";
+
+export type RequestKind = "guide" | "stops" | "audio";
+export type RequestStatus = "pending" | "in_progress" | "done" | "failed";
+export type OpenRequest = {
+  id: string;
+  kind: RequestKind;
+  guideId: string | null;
+  status: RequestStatus;
+};
+
+export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
+  pending: "Pendiente",
+  in_progress: "En proceso",
+  done: "Lista",
+  failed: "Falló",
+};
+export const REQUEST_KIND_LABEL: Record<RequestKind, string> = {
+  guide: "Guía",
+  stops: "Puntos internos",
+  audio: "Audio",
+};
+
+/** Solicitud abierta (pending/in_progress) del tipo dado; para audio, de esa guía. */
+export function openRequestFor(
+  open: readonly OpenRequest[],
+  kind: RequestKind,
+  guideId?: string | null,
+): OpenRequest | null {
+  return (
+    open.find(
+      (r) =>
+        r.kind === kind &&
+        (r.status === "pending" || r.status === "in_progress") &&
+        (kind !== "audio" || r.guideId === guideId),
+    ) ?? null
+  );
+}
+
+/** true si la guía tiene un audio `long` al día (content_version >= el de la guía). */
+export function hasCurrentLongAudio(guide: {
+  contentVersion: number;
+  audios: { variant: string; contentVersion?: number }[];
+}): boolean {
+  return guide.audios.some(
+    (a) => a.variant === "long" && (a.contentVersion ?? 0) >= guide.contentVersion,
+  );
+}
+
+/**
+ * Cursor `<createdAt>_<uuid>`. `createdAt` es el texto UTC con precisión de µs que
+ * devuelve Postgres (`YYYY-MM-DDTHH:MI:SS.USZ`), para que la comparación keyset sea exacta.
+ */
+export function encodeRequestCursor(createdAtMicros: string, id: string): string {
+  return `${createdAtMicros}_${id}`;
+}
+
+const microsSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
+const uuidSchema = z.uuid();
+
+/** null si falta o es inválido (timestamp UTC con µs + uuid). */
+export function decodeRequestCursor(raw: unknown): { createdAt: string; id: string } | null {
+  if (typeof raw !== "string") return null;
+  const cut = raw.lastIndexOf("_");
+  if (cut <= 0) return null;
+  const ts = microsSchema.safeParse(raw.slice(0, cut));
+  const id = uuidSchema.safeParse(raw.slice(cut + 1));
+  if (!ts.success || !id.success) return null;
+  if (Number.isNaN(new Date(ts.data).getTime())) return null;
+  return { createdAt: ts.data, id: id.data };
+}

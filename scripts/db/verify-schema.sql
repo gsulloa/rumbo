@@ -14,6 +14,7 @@ DECLARE
   p_cat uuid; p_llo uuid; p_tor uuid;
   r_a uuid; r_b uuid; r_c uuid; r_d uuid;
   p_x uuid; t_a uuid; t_x uuid; v_a uuid;
+  g_llo uuid; g_stop uuid; cr_a uuid;
 BEGIN
   INSERT INTO places (user_id, slug, name, lat, lng) VALUES (u1, 'catedral-de-valencia', 'Catedral de Valencia', 39.4755, -0.3753) RETURNING id INTO p_cat;
   INSERT INTO places (user_id, slug, name, lat, lng) VALUES (u1, 'llotja-de-la-seda', 'Llotja de la Seda', 39.4744, -0.3784) RETURNING id INTO p_llo;
@@ -236,6 +237,7 @@ BEGIN
   -- 14. puntos internos (#53): una guía general por (lugar, idioma) y N puntos con stop_position >= 1
   INSERT INTO guides (user_id, place_id, slug, language, title, summary, body, script_long, content_hash)
     VALUES (u1, p_llo, 'llotja-de-la-seda-es', 'es', 'Llotja', 'Resumen', 'Cuerpo', 'Guion', 'hash-a');
+  SELECT id INTO g_llo FROM guides WHERE slug = 'llotja-de-la-seda-es' AND user_id = u1;
   RAISE NOTICE 'PASS 14a: guía general';
   BEGIN
     INSERT INTO guides (user_id, place_id, slug, language, title, summary, body, script_long, content_hash)
@@ -246,6 +248,7 @@ BEGIN
   END;
   INSERT INTO guides (user_id, place_id, slug, language, title, summary, body, script_long, content_hash, stop_position)
     VALUES (u1, p_llo, 'llotja-sala-es', 'es', 'Sala', 'Resumen', 'Cuerpo', 'Guion', 'hash-c', 1);
+  SELECT id INTO g_stop FROM guides WHERE slug = 'llotja-sala-es' AND user_id = u1;
   RAISE NOTICE 'PASS 14c: punto interno junto a la guía general';
   BEGIN
     INSERT INTO guides (user_id, place_id, slug, language, title, summary, body, script_long, content_hash, stop_position)
@@ -253,6 +256,61 @@ BEGIN
     RAISE NOTICE 'FAIL 14d: stop_position 0 aceptado';
   EXCEPTION WHEN OTHERS THEN
     IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 14d: stop_position 0 (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 14d: %', SQLSTATE; END IF;
+  END;
+
+  -- 15. solicitudes de contenido (#67): únicos abiertos, check de guide_id, trigger de propiedad, largo de nota
+  INSERT INTO content_requests (user_id, kind, place_id) VALUES (u1, 'guide', p_tor) RETURNING id INTO cr_a;
+  RAISE NOTICE 'PASS 15a: solicitud guide';
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, place_id) VALUES (u1, 'guide', p_tor);
+    RAISE NOTICE 'FAIL 15b: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23505' THEN RAISE NOTICE 'PASS 15b: segunda guide abierta (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 15b: %', SQLSTATE; END IF;
+  END;
+  UPDATE content_requests SET status = 'done' WHERE id = cr_a;
+  INSERT INTO content_requests (user_id, kind, place_id) VALUES (u1, 'guide', p_tor);
+  RAISE NOTICE 'PASS 15c: nueva guide tras cerrar la anterior';
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, place_id) VALUES (u1, 'audio', p_llo);
+    RAISE NOTICE 'FAIL 15d: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 15d: audio sin guide_id (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 15d: %', SQLSTATE; END IF;
+  END;
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, place_id, guide_id) VALUES (u1, 'guide', p_llo, g_llo);
+    RAISE NOTICE 'FAIL 15e: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 15e: guide con guide_id (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 15e: %', SQLSTATE; END IF;
+  END;
+  INSERT INTO content_requests (user_id, kind, place_id, guide_id) VALUES (u1, 'audio', p_llo, g_stop);
+  RAISE NOTICE 'PASS 15f: audio de un punto';
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, place_id, guide_id) VALUES (u1, 'audio', p_llo, g_stop);
+    RAISE NOTICE 'FAIL 15g: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23505' THEN RAISE NOTICE 'PASS 15g: segundo audio abierto (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 15g: %', SQLSTATE; END IF;
+  END;
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, place_id, guide_id) VALUES (u1, 'audio', p_cat, g_llo);
+    RAISE NOTICE 'FAIL 15h: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = 'RB004' THEN RAISE NOTICE 'PASS 15h: guía de otro lugar (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 15h: %', SQLSTATE; END IF;
+  END;
+  IF u1 <> u2 THEN
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, place_id) VALUES (u2, 'stops', p_tor);
+    RAISE NOTICE 'FAIL 15i: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = 'RB004' THEN RAISE NOTICE 'PASS 15i: lugar de otro usuario (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 15i: %', SQLSTATE; END IF;
+  END;
+  ELSE
+    RAISE NOTICE 'SKIP 15i: u1 y u2 son iguales';
+  END IF;
+  BEGIN
+    INSERT INTO content_requests (user_id, kind, place_id, note) VALUES (u1, 'stops', p_tor, repeat('a', 501));
+    RAISE NOTICE 'FAIL 15j: aceptado';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLSTATE = '23514' THEN RAISE NOTICE 'PASS 15j: nota de 501 caracteres (%)', SQLSTATE; ELSE RAISE NOTICE 'FAIL 15j: %', SQLSTATE; END IF;
   END;
 END $$;
 
