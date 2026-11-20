@@ -7,6 +7,7 @@ const CURRENT_CACHES = [SHELL_CACHE, PAGES_CACHE, STATIC_CACHE, AUDIO_CACHE];
 const PRECACHE_URLS = ["/offline", "/manifest.webmanifest", "/icons/icon.svg"];
 const MAX_PAGES = 30;
 const MAX_STATIC = 200;
+const PURGE_BLOCK_MS = 10000;
 const BLOB_HOST_SUFFIX = ".public.blob.vercel-storage.com";
 
 // Copia de src/lib/range.ts; src/lib/sw-script.test.ts verifica la paridad.
@@ -95,11 +96,27 @@ async function trimCache(name, max) {
 // Memo de un solo blob: Safari pide muchos trozos Range del mismo archivo.
 let lastAudio = null; // { url, blob, type }
 
+// Tras un purge (cierre de sesión) se bloquean escrituras en las cachés de usuario.
+let purgeUntil = 0;
+
+function isPurging() {
+  return Date.now() < purgeUntil;
+}
+
+function forgetAudio(urls) {
+  if (lastAudio && (!urls || urls.includes(lastAudio.url))) lastAudio = null;
+}
+
+function sizeMismatch(res, memo) {
+  const n = res.headers.get("content-length");
+  return n !== null && Number(n) !== memo.blob.size;
+}
+
 async function handleAudio(request) {
   const cache = await caches.open(AUDIO_CACHE);
   const cached = await cache.match(request.url, { ignoreVary: true });
   if (!cached) return fetch(request);
-  if (!lastAudio || lastAudio.url !== request.url) {
+  if (!lastAudio || lastAudio.url !== request.url || sizeMismatch(cached, lastAudio)) {
     lastAudio = {
       url: request.url,
       blob: await cached.blob(),
@@ -117,7 +134,7 @@ async function handleNavigation(event, url) {
       event.waitUntil(
         caches
           .open(PAGES_CACHE)
-          .then((c) => c.put(event.request, copy))
+          .then((c) => (isPurging() ? undefined : c.put(event.request, copy)))
           .then(() => trimCache(PAGES_CACHE, MAX_PAGES)),
       );
     }
@@ -184,5 +201,20 @@ self.addEventListener("fetch", (event) => {
   }
   if (PRECACHE_URLS.includes(url.pathname)) {
     event.respondWith(cacheFirst(event, SHELL_CACHE, 0));
+  }
+});
+
+// Mensajes de src/lib/offline-audio.ts (Quitar descarga / cerrar sesión).
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || typeof data.type !== "string") return;
+  if (data.type === "rumbo:forget-audio" && Array.isArray(data.urls)) {
+    forgetAudio(data.urls);
+    return;
+  }
+  if (data.type === "rumbo:purge") {
+    purgeUntil = Date.now() + PURGE_BLOCK_MS;
+    forgetAudio(null);
+    event.waitUntil(Promise.all([caches.delete(PAGES_CACHE), caches.delete(AUDIO_CACHE)]));
   }
 });

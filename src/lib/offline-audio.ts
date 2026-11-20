@@ -118,6 +118,14 @@ export async function downloadTripAudio(
   }
 }
 
+function postToServiceWorker(message: { type: string; urls?: string[] }): void {
+  try {
+    navigator.serviceWorker?.controller?.postMessage(message);
+  } catch {
+    // best-effort: sin SW no hay memo que invalidar.
+  }
+}
+
 export async function removeTripAudio(
   tripId: string,
   currentUrls: readonly string[],
@@ -129,6 +137,7 @@ export async function removeTripAudio(
   for (const url of toDelete) {
     if (await cache.delete(url)) removed += 1;
   }
+  postToServiceWorker({ type: "rumbo:forget-audio", urls: [...toDelete] });
   writeRegistry(withoutTrip(reg, tripId));
   return removed;
 }
@@ -141,6 +150,7 @@ const OFFLINE_PAGES_CACHE = "rumbo-pages-v1";
  * descargas). Se llama al cerrar sesión; funciona aunque el SW no esté registrado.
  */
 export async function clearOfflineUserData(): Promise<void> {
+  postToServiceWorker({ type: "rumbo:purge" });
   try {
     if (typeof caches !== "undefined") {
       await Promise.all([
