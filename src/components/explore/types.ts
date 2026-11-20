@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { MapMarker, MapView } from "@/lib/map-types";
+import type { BasemapPoiSnapshot, MapMarker, MapView } from "@/lib/map-types";
 import type { TripDraftDestination } from "@/lib/trip-draft";
 
 export type ExploreMode = "todo" | "guias";
@@ -17,6 +17,8 @@ export function parseExploreMode(value: string | null): ExploreMode {
  * - los datos se piden con `view` (bbox/zoom) sólo si `active`, sin polling;
  * - `overlay` (opcional): avisos de estado de la capa, se muestran bajo el buscador mientras la
  *   capa está activa;
+ * - `basemapPois` (opcional): snapshot de POIs de los vector tiles que emite el mapa; las capas
+ *   que no lo usan lo ignoran (#36);
  * - «Agregar al viaje» usa `useTripDraft()`;
  * - si se necesita cambiar el contrato, se comenta en #2.
  */
@@ -28,6 +30,8 @@ export type ExploreLayerProps = {
   /** Marcador seleccionado en ESTA capa (para state "selected" y para la hoja). */
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  /** POIs del mapa base (OpenFreeMap) de la última vista; null antes de la primera. */
+  basemapPois?: BasemapPoiSnapshot | null;
 };
 export type ExploreLayerResult = {
   markers: MapMarker[];

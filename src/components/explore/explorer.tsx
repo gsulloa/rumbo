@@ -6,7 +6,13 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LazyRumboMap } from "@/components/map/lazy-rumbo-map";
-import { DEFAULT_MAP_CENTER, type FitTo, type MapLayer, type MapView } from "@/lib/map-types";
+import {
+  DEFAULT_MAP_CENTER,
+  type BasemapPoiSnapshot,
+  type FitTo,
+  type MapLayer,
+  type MapView,
+} from "@/lib/map-types";
 import { OSM_MIN_ZOOM } from "@/lib/overpass";
 import { DestinationSearch } from "./destination-search";
 import { EXPLORER_FRAME_CLASS } from "./explorer-frame";
@@ -26,6 +32,7 @@ export function Explorer() {
   const pathname = usePathname();
   const mode = parseExploreMode(searchParams.get("modo"));
   const [view, setView] = useState<MapView | null>(null);
+  const [basemapPois, setBasemapPois] = useState<BasemapPoiSnapshot | null>(null);
   const [selection, setSelection] = useState<{ layerId: LayerKey; id: string } | null>(null);
   const [fit, setFit] = useState<{ fitTo?: FitTo; key: number }>({ key: 0 });
   const { setDestination } = useTripDraft();
@@ -50,6 +57,7 @@ export function Explorer() {
     active: mode === "todo",
     selectedId: selection?.layerId === "osm" ? selection.id : null,
     onSelect: onSelectOsm,
+    basemapPois,
   });
 
   const activeId: LayerKey = mode === "guias" ? "guides" : "osm";
@@ -85,6 +93,7 @@ export function Explorer() {
           initialView={EXPLORER_INITIAL_VIEW}
           onMarkerClick={onMarkerClick}
           onViewChange={setView}
+          onBasemapPois={setBasemapPois}
           fitTo={fit.fitTo}
           fitKey={fit.key}
         />

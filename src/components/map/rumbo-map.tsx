@@ -9,6 +9,7 @@ import {
   GeolocateControl,
   Map as MapLibreMap,
   NavigationControl,
+  type FilterSpecification,
   type GeoJSONSource,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -21,8 +22,16 @@ import {
   routeStopsFeatureCollection,
 } from "@/lib/map-geojson";
 import {
+  BASEMAP_POI_FILTER,
+  BASEMAP_POI_SOURCE,
+  BASEMAP_POI_SOURCE_LAYER,
+} from "@/lib/basemap-pois";
+import {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
+  type BasemapFeature,
+  type BasemapPoiSnapshot,
+  type Bbox,
   type MapView,
   type RumboMapProps,
 } from "@/lib/map-types";
@@ -101,6 +110,7 @@ export function RumboMap({
   fitTo,
   fitKey,
   onViewChange,
+  onBasemapPois,
   initialView,
   className,
 }: RumboMapProps) {
@@ -114,6 +124,10 @@ export function RumboMap({
   const emitView = useEffectEvent((view: MapView) => {
     onViewChange?.(view);
   });
+  const emitBasemapPois = useEffectEvent((s: BasemapPoiSnapshot) => {
+    onBasemapPois?.(s);
+  });
+  const wantsBasemapPois = useEffectEvent(() => onBasemapPois !== undefined);
   const markerClicked = useEffectEvent((circleLayerId: string, markerId: string) => {
     const layerId = circleToLayerIdRef.current.get(circleLayerId);
     if (layerId !== undefined) onMarkerClick?.(layerId, markerId);
@@ -150,6 +164,44 @@ export function RumboMap({
       "top-right",
     );
 
+    let basemapError = false;
+    instance.on("error", (e) => {
+      if ((e as { sourceId?: unknown }).sourceId === BASEMAP_POI_SOURCE) basemapError = true;
+    });
+    const collectBasemapPois = () => {
+      if (!wantsBasemapPois()) return;
+      const b = instance.getBounds();
+      const bbox: Bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+      if (!instance.getSource(BASEMAP_POI_SOURCE)) {
+        emitBasemapPois({ bbox, zoom: instance.getZoom(), available: false, features: [] });
+        return;
+      }
+      const features: BasemapFeature[] = [];
+      const found = instance.querySourceFeatures(BASEMAP_POI_SOURCE, {
+        sourceLayer: BASEMAP_POI_SOURCE_LAYER,
+        filter: BASEMAP_POI_FILTER as unknown as FilterSpecification,
+      });
+      for (const f of found) {
+        const g = f.geometry;
+        let coord: number[] | undefined;
+        if (g.type === "Point") coord = g.coordinates;
+        else if (g.type === "MultiPoint") coord = g.coordinates[0];
+        if (!coord) continue;
+        features.push({
+          id: f.id,
+          lng: coord[0],
+          lat: coord[1],
+          properties: { ...f.properties },
+        });
+      }
+      emitBasemapPois({
+        bbox,
+        zoom: instance.getZoom(),
+        available: !(basemapError && features.length === 0),
+        features,
+      });
+    };
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     const emitViewSoon = () => {
       clearTimeout(timer);
@@ -161,6 +213,10 @@ export function RumboMap({
           zoom: instance.getZoom(),
           center: { lat: c.lat, lng: c.lng },
         });
+        basemapError = false;
+        // `once`, nunca `on("idle")`: cada setData de marcadores dispara otro idle (bucle).
+        if (instance.areTilesLoaded()) collectBasemapPois();
+        else instance.once("idle", collectBasemapPois);
       }, VIEW_CHANGE_DEBOUNCE_MS);
     };
 

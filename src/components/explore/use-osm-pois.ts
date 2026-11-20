@@ -26,6 +26,8 @@ export type OsmPoisStatus = "idle" | "zoom" | "too-large" | "loading" | "ready" 
 
 export type OsmPoisErrorKind = "network" | "http" | null;
 
+// Overpass es enriquecimiento opt-in (#36): sin NEXT_PUBLIC_OVERPASS_URL no se hace ninguna request.
+export const OVERPASS_ENABLED = Boolean(process.env.NEXT_PUBLIC_OVERPASS_URL?.trim());
 const OVERPASS_URLS = parseOverpassEndpoints(process.env.NEXT_PUBLIC_OVERPASS_URL);
 // Índice del endpoint que funcionó por última vez (datos públicos; memoria de módulo).
 let endpointIdx = 0;
@@ -61,7 +63,8 @@ export function useOsmPois(params: { view: MapView | null; active: boolean }): {
   errorKind: OsmPoisErrorKind;
   retry: () => void;
 } {
-  const { view, active } = params;
+  const { view, active: requested } = params;
+  const active = requested && OVERPASS_ENABLED;
   // Estado de la consulta en curso; `version` fuerza releer la caché tras cada respuesta.
   const [net, setNet] = useState<{
     status: "loading" | "busy" | "error" | "done";
