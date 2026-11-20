@@ -24,10 +24,9 @@ const throttle = createSerialThrottle({ minIntervalMs: NOMINATIM_MIN_INTERVAL_MS
 
 export async function searchNominatim(normalizedQ: string): Promise<GeocodeResult[]> {
   "use cache";
-  cacheLife("weeks");
   // Depende SOLO de normalizedQ: no lee sesión, cookies ni headers (datos públicos de OSM).
   // Los errores se lanzan (no se devuelven) para que no queden cacheados.
-  return throttle(async () => {
+  const results = await throttle(async () => {
     const url = buildNominatimUrl(normalizedQ);
     console.info("[geocode] nominatim request", { q: normalizedQ });
     let res: Response;
@@ -51,4 +50,8 @@ export async function searchNominatim(normalizedQ: string): Promise<GeocodeResul
       throw new GeocodeUpstreamError("unavailable");
     }
   });
+  // Una sola llamada a cacheLife por invocación. Sin resultados: caché corta (puede ser un nombre mal escrito o un fallo transitorio de Nominatim).
+  if (results.length === 0) cacheLife("minutes");
+  else cacheLife("weeks");
+  return results;
 }

@@ -22,6 +22,12 @@ export const useGuidesLayer: ExploreLayer = ({ active, selectedId }) => {
     { kind: "idle" | "error" } | { kind: "ready"; places: GuidedPlaceMarker[] }
   >({ kind: "idle" });
   const [nonce, setNonce] = useState(0);
+  // Al reactivar la capa tras un error, el efecto relanza la consulta: vuelve a «Cargando» en vez de dejar el error visible.
+  const [prevActive, setPrevActive] = useState(active);
+  if (active !== prevActive) {
+    setPrevActive(active);
+    if (active && state.kind === "error") setState({ kind: "idle" });
+  }
   const requestedRef = useRef(false);
 
   useEffect(() => {

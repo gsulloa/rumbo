@@ -5,6 +5,8 @@ export const NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 export const NOMINATIM_USER_AGENT = "Rumbo/0.1 (+https://github.com/gsulloa/rumbo)";
 export const NOMINATIM_REFERER = "https://github.com/gsulloa/rumbo";
 export const NOMINATIM_MIN_INTERVAL_MS = 1100;
+/** Tras un 429, el botón de búsqueda queda deshabilitado este tiempo. */
+export const GEOCODE_RATE_LIMIT_COOLDOWN_MS = 3000;
 export const GEOCODE_RESULT_LIMIT = 5;
 export const QUERY_MIN = 3;
 export const QUERY_MAX = 100;

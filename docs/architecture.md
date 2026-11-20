@@ -41,7 +41,7 @@ Archivos: `src/server/neon-auth.ts` (instancia perezosa), `src/server/auth.ts` (
 
 - **Variables:** `NEON_AUTH_BASE_URL` (Auth URL de la consola de Neon) y `NEON_AUTH_COOKIE_SECRET` (mínimo 32 caracteres, `openssl rand -base64 32`).
 - **Flujo OAuth:** el botón "Continuar con Google" (client) crea el `authClient` al hacer clic y llama `signIn.social({ provider: "google", callbackURL })` -> POST `/api/auth/sign-in/social` (nuestro route handler) -> Google -> Neon Auth -> vuelve a `/mapa?neon_auth_session_verifier=...` -> el proxy intercambia el verifier por la cookie de sesión y redirige a la URL limpia. Por eso `callbackURL` debe estar cubierta por el matcher del proxy.
-- **Rutas públicas:** login (`/auth/sign-in`), vistas `/auth/*` de Neon y `/api/auth/*`. Todo lo demás lo protege el proxy (sin cookie de sesión redirige al login sin llamada de red). Los assets de la PWA (`/manifest.webmanifest`, `/icons/*`, `/apple-icon*`, `/icon.svg`) están excluidos del matcher del proxy, así que no lo invocan. También `/sw.js` y `/offline` (el navegador pide el service worker sin sesión y `/offline` se precachea en `install`).
+- **Rutas públicas:** login (`/auth/sign-in`), vistas `/auth/*` de Neon y `/api/auth/*`. Todo lo demás lo protege el proxy (sin cookie de sesión redirige al login sin llamada de red). Los assets de la PWA (`/manifest.webmanifest`, `/icons/*`, `/apple-icon`, `/icon.svg`) están excluidos del matcher del proxy, así que no lo invocan. También `/sw.js` y `/offline` (el navegador pide el service worker sin sesión y `/offline` se precachea en `install`). Las exclusiones están ancladas (`$`), así que rutas como `/offline-x` siguen protegidas.
 - **`requireUser()`** es la única fuente de `userId` para `src/server/*`; no recibe argumentos y redirige al login sin sesión.
 - **Build sin env:** `getAuth()` es perezoso (no lee `process.env` al importar), así `pnpm build` pasa sin variables. Route handler y proxy lo evalúan por request.
 - **Cookie de sesión en caché:** el proxy la valida localmente (JWT, TTL 5 min, sin red); solo cada ~5 min hay una llamada a Neon Auth para re-emitirla. El proxy reenvía las cookies refrescadas en los headers del request para que el Server Component no vaya upstream ni intente setear cookies durante el render.
@@ -290,7 +290,7 @@ en [content-import.md](./content-import.md).
 
 ### Offline (RB-10)
 
-- **Archivos:** `public/sw.js`, `src/lib/{range,offline-set,offline-audio}.ts`, `src/server/trips-audio.ts`, `src/components/{pwa,offline}/*`, página pública `/offline`. `/sw.js` se sirve sin caché y sin CSP propia (la CSP del script limitaría sus `fetch` a Vercel Blob); está fuera del matcher del proxy.
+- **Archivos:** `public/sw.js`, `src/lib/{range,offline-set,offline-audio}.ts`, `src/server/trips-audio.ts`, `src/components/{pwa,offline}/*`, página pública `/offline`. `/sw.js` se sirve sin caché; solo recibe la CSP global `frame-ancestors 'none'` (sin `connect-src`, que limitaría sus `fetch` a Vercel Blob); está fuera del matcher del proxy.
 - **Cachés y estrategias:**
 
   | Caché | Contenido | Estrategia |

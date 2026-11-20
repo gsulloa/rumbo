@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
   try {
     const results = await searchNominatim(q);
     return NextResponse.json({ results } satisfies GeocodeResponse, {
-      headers: { "Cache-Control": "private, max-age=86400" },
+      headers: { "Cache-Control": results.length > 0 ? "private, max-age=86400" : "no-store" },
     });
   } catch (e) {
     if (e instanceof GeocodeUpstreamError && e.code === "rate-limited") {

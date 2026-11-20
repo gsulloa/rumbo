@@ -11,7 +11,12 @@ import {
   pushRecentDestination,
   toExploreDestination,
 } from "@/lib/destinations";
-import { geocodeErrorMessage, normalizeQuery, type GeocodeResult } from "@/lib/geocode";
+import {
+  GEOCODE_RATE_LIMIT_COOLDOWN_MS,
+  geocodeErrorMessage,
+  normalizeQuery,
+  type GeocodeResult,
+} from "@/lib/geocode";
 import type { DestinationSearchProps, ExploreDestination } from "./types";
 
 // Contrato (ver types.ts): llama `onSelect(destination)`; el explorer encuadra el bbox y
@@ -27,6 +32,15 @@ export function DestinationSearch({ onSelect }: DestinationSearchProps): ReactNo
   const [error, setError] = useState<string | null>(null);
   const [recents, setRecents] = useState<ExploreDestination[]>([]);
   const memo = useRef(new Map<string, GeocodeResult[]>());
+  const [coolingDown, setCoolingDown] = useState(false);
+  const cooldownTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(cooldownTimer.current), []);
+
+  function startCooldown() {
+    setCoolingDown(true);
+    clearTimeout(cooldownTimer.current);
+    cooldownTimer.current = setTimeout(() => setCoolingDown(false), GEOCODE_RATE_LIMIT_COOLDOWN_MS);
+  }
 
   // Se leen tras montar para evitar mismatch de hidratación.
   useEffect(() => {
@@ -70,7 +84,7 @@ export function DestinationSearch({ onSelect }: DestinationSearchProps): ReactNo
       fail(geocodeErrorMessage("invalid-query"));
       return;
     }
-    if (status === "loading") return;
+    if (status === "loading" || coolingDown) return;
     setError(null);
     const cached = memo.current.get(q);
     if (cached) {
@@ -88,12 +102,13 @@ export function DestinationSearch({ onSelect }: DestinationSearchProps): ReactNo
         return;
       }
       if (!res.ok) {
+        if (res.status === 429) startCooldown();
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         fail(body?.error ?? geocodeErrorMessage("unavailable"));
         return;
       }
       const body = (await res.json()) as { results: GeocodeResult[] };
-      memo.current.set(q, body.results);
+      if (body.results.length > 0) memo.current.set(q, body.results);
       setResults(body.results);
       setStatus("done");
     } catch {
@@ -140,7 +155,7 @@ export function DestinationSearch({ onSelect }: DestinationSearchProps): ReactNo
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <Button type="submit" size="sm" aria-label="Buscar" disabled={status === "loading"}>
+        <Button type="submit" size="sm" aria-label="Buscar" disabled={status === "loading" || coolingDown}>
           {status === "loading" ? <Loader2 className="animate-spin" /> : <Search />}
         </Button>
       </form>

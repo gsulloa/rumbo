@@ -11,9 +11,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Assets de la PWA, el service worker y /offline fuera del proxy: el navegador los pide sin sesión y no deben redirigir al login.
+  // Fuera del proxy (el navegador los pide sin sesión; un redirect al login rompería la PWA): assets, /sw.js y /offline. Exclusiones ancladas con $ para que una ruta futura como /offline-x o /sw.json siga protegida.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest|icons/|apple-icon|sw.js|offline).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico$|icon\\.svg$|manifest\\.webmanifest$|icons/|apple-icon$|sw\\.js$|offline$).*)",
   ],
 };
 

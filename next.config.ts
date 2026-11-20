@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // Sin CSP propia: la CSP del script del SW limitaría sus fetch a Vercel Blob.
+        // /sw.js recibe también las cabeceras globales de arriba (incl. CSP frame-ancestors 'none', inocua para un worker). No añadir aquí connect-src/default-src: la CSP del script del SW limitaría sus fetch (audio en Vercel Blob).
         source: "/sw.js",
         headers: [
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },

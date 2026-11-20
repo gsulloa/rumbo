@@ -202,6 +202,13 @@ export function RumboMap({
       });
     };
 
+    // Un solo listener `idle` pendiente: collectBasemapPois lee los bounds del momento, así que basta uno aunque haya varios moveend.
+    let idlePending = false;
+    const collectOnIdle = () => {
+      idlePending = false;
+      collectBasemapPois();
+    };
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     const emitViewSoon = () => {
       clearTimeout(timer);
@@ -215,8 +222,16 @@ export function RumboMap({
         });
         basemapError = false;
         // `once`, nunca `on("idle")`: cada setData de marcadores dispara otro idle (bucle).
-        if (instance.areTilesLoaded()) collectBasemapPois();
-        else instance.once("idle", collectBasemapPois);
+        if (instance.areTilesLoaded()) {
+          if (idlePending) {
+            instance.off("idle", collectOnIdle);
+            idlePending = false;
+          }
+          collectBasemapPois();
+        } else if (!idlePending) {
+          idlePending = true;
+          instance.once("idle", collectOnIdle);
+        }
       }, VIEW_CHANGE_DEBOUNCE_MS);
     };
 
