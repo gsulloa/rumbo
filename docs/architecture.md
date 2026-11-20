@@ -226,7 +226,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 
 ## Modelo de datos
 
-10 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` y `0002_owner_checks` custom, `0003_wikipedia_places`, `0004_site_stops` y `0005_content_requests` generadas, `0006_content_requests_owner` custom, `0007_global_catalog` generada + reescrita con prechecks y backfill).
+10 tablas propias en `public` más `neon_auth.user` (gestionada por Neon Auth; se declara en `src/db/neon-auth.ts`, fuera de `schema.ts`, para que drizzle-kit no la migre). Schema en `src/db/schema.ts`; migraciones en `drizzle/` (`0000_domain_schema` generada, `0001_route_constraints` y `0002_owner_checks` custom, `0003_wikipedia_places`, `0004_site_stops` y `0005_content_requests` generadas, `0006_content_requests_owner` custom, `0007_global_catalog` generada + reescrita con prechecks y backfill, `0008_app_role` custom y `0009_route_requests` generada + trigger).
 
 ### Convenciones comunes
 - `id uuid` (`gen_random_uuid()`).
@@ -250,12 +250,13 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 | `trips` | `name`, `destination_name`, `destination_lat/lng`, `destination_bbox?`, `available_minutes`, `start_lat/lng?`, `walking_speed_kmh`, `planned_total_minutes?`, `current_place_id?` | — | Viaje planificado. |
 | `trip_items` | `trip_id`, `position`, `place_id` XOR `route_id` | `(trip_id, place_id)`, `(trip_id, route_id)`, `(trip_id, position)` diferido | Check `trip_items_one_target`. |
 | `visits` | `place_id`, `trip_id?`, `status` (`visited`/`skipped`), `visited_at`, `notes?` | — | Historial. |
-| `content_requests` | `kind` (`guide`/`stops`/`audio`), `place_id`, `guide_id?` (obligatorio solo en `audio`), `note?` (≤ 500), `status` (`pending`/`in_progress`/`done`/`failed`), `error?`, `claimed_at?`, `completed_at?` | parciales abiertos (`pending`/`in_progress`): `(place_id, kind)` para `guide`/`stops` (global, de cualquier usuario) y `(guide_id)` para `audio` | Personal (`user_id` = quién la pidió). La app crea y cancela (solo `pending`); el worker de #68 reclama y cierra. |
+| `content_requests` | `kind` (`guide`/`stops`/`audio`/`route`), `place_id?` (obligatorio salvo en `route`, donde es el lugar de partida), `guide_id?` (obligatorio solo en `audio`), `route_brief?` (obligatorio solo en `route`: zona, duración, modo, temática), `route_id?` (ruta curada creada; `on delete set null`; el trigger exige `user_id IS NULL`), `note?` (≤ 500; en `route`, 10–500), `status` (`pending`/`in_progress`/`done`/`failed`), `error?`, `claimed_at?`, `completed_at?` | parciales abiertos (`pending`/`in_progress`): `(place_id, kind)` solo para `guide`/`stops` (global, de cualquier usuario) y `(guide_id)` para `audio` | Personal (`user_id` = quién la pidió). La app crea y cancela (solo `pending`); el worker de #68 reclama y cierra. |
 
 ### Por qué cada `on delete`
 - `user_id`: **cascade** (borrar la cuenta borra todo).
 - `guides.place_id` y `guide_audios.guide_id`: **cascade** (la guía no existe sin su lugar).
 - `content_requests.place_id` y `content_requests.guide_id`: **cascade** (la solicitud no tiene sentido sin su lugar o su guía).
+- `content_requests.route_id`: **set null** (la solicitud cerrada se conserva aunque se borre la ruta).
 - `route_items.route_id` y `trip_items.trip_id`: **cascade** (los ítems son parte del padre).
 - `route_items.place_id`, `route_items.child_route_id`, `trip_items.place_id`, `trip_items.route_id`, `visits.place_id`: **restrict**. Reimportar o borrar nunca destruye rutas, viajes ni historial: hay que quitar el ítem primero (RB-8 informa dónde se usa).
 - `visits.trip_id` y `trips.current_place_id`: **set null** (borrar un viaje conserva las visitas).
@@ -331,6 +332,7 @@ Algunos sitios grandes tienen partes con guía propia (la Sala de Contratación 
 - **La ficha sigue con 1 consulta:** `getPlaceDetail` trae las solicitudes abiertas con `with: contentRequests` en la misma consulta relacional.
 - **`/solicitudes`:** una consulta por página, keyset `(created_at desc, id desc)` de 20 con `?cursor=<iso>_<uuid>`; un cursor inválido muestra la primera página.
 - **Sin polling:** el estado se ve al recargar o navegar.
+- **Rutas (#84):** `/rutas/solicitar` (o «Solicitar una ruta desde aquí» en la ficha y la hoja del mapa). Texto libre obligatorio + zona (buscador de destinos) + duración, modo y temática opcionales. Máximo 3 abiertas por usuario y sin dedup por texto. Al completarse, `/solicitudes` enlaza a la ruta curada. Las resuelve el agente (#85).
 - **La app nunca procesa solicitudes:** las toma un worker offline (#68).
 - Archivos: `src/lib/content-requests.ts`, `src/server/content-requests.ts`, `src/app/actions/content-requests.ts`, `src/components/{places/request-content-button,requests/cancel-request-button}.tsx`.
 

@@ -71,6 +71,8 @@ sea distinta: solo cambia el hash, no el contenido.
 }
 ```
 
+Las solicitudes `route` (#84) todavía no salen en `queue` ni en `show`: las procesa el runner a partir de #85.
+
 `placesWithoutGuide` solo incluye lugares `curated` y `wikipedia`: los `osm` (cafés, tiendas…) solo
 entran con una solicitud explícita.
 
