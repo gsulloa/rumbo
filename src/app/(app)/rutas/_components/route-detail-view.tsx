@@ -25,6 +25,12 @@ export function RouteDetailView({ tree }: { tree: RouteTree }) {
       </div>
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">{tree.name}</h1>
+        {tree.curated && (
+          <p className="text-sm text-muted-foreground">
+            Ruta curada del catálogo: no se puede editar. Úsala en un viaje o crea una ruta propia
+            con sus lugares.
+          </p>
+        )}
         {tree.description && <p className="text-sm text-muted-foreground">{tree.description}</p>}
         <p className="text-sm">
           ≈ {formatMinutes(tree.totalMinutes)} · visitas {formatMinutes(tree.visitMinutes)} ·

@@ -61,6 +61,7 @@ export function MapPlaceRequests({
             label: opt.label,
             open: !!opt.open || done,
             status: opt.open?.status ?? (done ? ("pending" as const) : undefined),
+            mine: opt.open?.mine ?? true,
             onCreated: () => setCreated((s) => new Set(s).add(key)),
           };
           return opt.kind === "audio" ? (

@@ -9,6 +9,7 @@ import { DirectionsLink } from "@/components/places/directions-link";
 import { PlaceGuidePlayer } from "@/components/places/place-guide-player";
 import { RequestContentButton } from "@/components/places/request-content-button";
 import { PlaceMiniMap } from "@/components/places/place-mini-map";
+import { SavePlaceButton } from "@/components/places/save-place-button";
 import { SiteQueue } from "@/components/places/site-queue";
 import { StopPlayButton } from "@/components/places/stop-play-button";
 import { hasCurrentLongAudio, openRequestFor } from "@/lib/content-requests";
@@ -65,6 +66,10 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
   });
   const summary = place.summary ?? guide?.summary;
   const place2 = [place.city, place.country].filter(Boolean).join(", ");
+  const reqState = (kind: "guide" | "stops" | "audio", guideId?: string) => {
+    const o = openRequestFor(place.openRequests, kind, guideId);
+    return { open: !!o, mine: o?.mine ?? true, status: o?.status };
+  };
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
@@ -95,6 +100,7 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
         </p>
         {summary ? <p>{summary}</p> : null}
         <div className="flex flex-wrap gap-2">
+          <SavePlaceButton placeId={place.id} saved={place.saved} />
           <AddToTripButton placeId={place.id} name={place.name} />
           <DirectionsLink lat={place.lat} lng={place.lng} />
         </div>
@@ -117,7 +123,7 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
                 kind="audio"
                 placeId={place.id}
                 guideId={guide.id}
-                open={!!openRequestFor(place.openRequests, "audio", guide.id)}
+                {...reqState("audio", guide.id)}
                 label="Solicitar audio"
               />
             ) : null}
@@ -133,7 +139,7 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
                 kind="guide"
                 withNote
                 placeId={place.id}
-                open={!!openRequestFor(place.openRequests, "guide")}
+                {...reqState("guide")}
                 label="Solicitar ampliar la guía"
               />
               {stops.length === 0 ? (
@@ -141,7 +147,7 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
                   kind="stops"
                   withNote
                   placeId={place.id}
-                  open={!!openRequestFor(place.openRequests, "stops")}
+                  {...reqState("stops")}
                   label="Solicitar puntos internos"
                 />
               ) : null}
@@ -156,7 +162,7 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
               kind="guide"
               withNote
               placeId={place.id}
-              open={!!openRequestFor(place.openRequests, "guide")}
+              {...reqState("guide")}
               label="Solicitar guía"
             />
           </CardContent>
@@ -201,7 +207,7 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
                               kind="audio"
                               placeId={place.id}
                               guideId={s.id}
-                              open={!!openRequestFor(place.openRequests, "audio", s.id)}
+                              {...reqState("audio", s.id)}
                               label="Solicitar audio"
                             />
                           </div>

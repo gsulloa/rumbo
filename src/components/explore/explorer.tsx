@@ -118,7 +118,7 @@ export function Explorer() {
             className="pointer-events-auto bg-background shadow-sm"
           >
             <ToggleGroupItem value="todo">Explorar todo</ToggleGroupItem>
-            <ToggleGroupItem value="guias">Mis audioguías</ToggleGroupItem>
+            <ToggleGroupItem value="guias">Audioguías</ToggleGroupItem>
           </ToggleGroup>
           <div className="pointer-events-auto w-full max-w-sm">
             <DestinationSearch onSelect={onDestination} />

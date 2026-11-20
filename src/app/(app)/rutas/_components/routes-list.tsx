@@ -15,7 +15,7 @@ export async function RoutesList() {
     return (
       <Card>
         <CardContent className="text-sm text-muted-foreground">
-          Todavía no tienes rutas. Crea la primera con “Nueva ruta”.
+          Todavía no hay rutas. Crea la primera con “Nueva ruta”.
         </CardContent>
       </Card>
     );
@@ -34,6 +34,7 @@ export async function RoutesList() {
                 {formatPlaces(r.placeCount)} · ≈ {formatMinutes(r.totalMinutes)}
               </p>
               <div className="flex flex-wrap gap-1.5">
+                {r.curated && <span className={badge}>Curada</span>}
                 {r.hasChildren && <span className={badge}>Contiene rutas</span>}
                 {r.usedInRoutes > 0 && (
                   <span className={badge}>Usada en {formatRoutes(r.usedInRoutes)}</span>
