@@ -21,6 +21,12 @@ export function guideTrack(i: GuideTrackInput): Track {
   };
 }
 
+/** Inverso de makeTrackId: `${guideId}:${variant}` → guideId. */
+export function trackGuideId(trackId: string): string {
+  const i = trackId.lastIndexOf(":");
+  return i === -1 ? trackId : trackId.slice(0, i);
+}
+
 export function formatAudioMinutes(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60));
   return `${new Intl.NumberFormat("es-CL").format(minutes)} min`;

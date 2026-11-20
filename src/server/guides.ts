@@ -12,6 +12,7 @@ import {
   type PlaceSource,
 } from "@/db/schema";
 import { SLUG_REGEX } from "@/lib/content/common";
+import { splitSiteGuides } from "@/lib/site-stops";
 
 export type GuideAudioInfo = { variant: AudioVariant; url: string; durationSeconds: number };
 export type GuideDetail = {
@@ -23,6 +24,8 @@ export type GuideDetail = {
   scriptLong: string;
   scriptShort: string | null;
   sources: PlaceSource[];
+  /** NULL = guía general; >= 1 = punto interno (#53). */
+  stopPosition: number | null;
   /** Orden: long primero, luego short. */
   audios: GuideAudioInfo[];
 };
@@ -101,6 +104,7 @@ export async function getPlaceDetail(
           scriptLong: true,
           scriptShort: true,
           sources: true,
+          stopPosition: true,
         },
         with: {
           audios: {
@@ -124,5 +128,5 @@ export async function getPlaceDetail(
 }
 
 export function pickGuide(guideList: GuideDetail[], language = "es"): GuideDetail | null {
-  return guideList.find((g) => g.language === language) ?? guideList[0] ?? null;
+  return splitSiteGuides(guideList, language).overview;
 }

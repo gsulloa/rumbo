@@ -17,10 +17,51 @@ function row(
   language: string,
   variant: "long" | "short",
   bytes = 100,
-  url = `https://x.public.blob.vercel-storage.com/${placeId}-${language}-${variant}.mp3`,
+  url?: string,
+  stopPosition: number | null = null,
 ): GuideAudioRow {
-  return { placeId, guideId: `g-${placeId}-${language}`, language, variant, url, bytes };
+  const suffix = stopPosition === null ? "" : `-s${stopPosition}`;
+  return {
+    placeId,
+    guideId: `g-${placeId}-${language}${stopPosition === null ? "" : `-s${stopPosition}`}`,
+    language,
+    stopPosition,
+    variant,
+    url: url ?? `https://x.public.blob.vercel-storage.com/${placeId}-${language}-${variant}${suffix}.mp3`,
+    bytes,
+  };
 }
+
+test("#53: guía general y puntos entran en orden", () => {
+  const m = buildTripAudioManifest(
+    ["a"],
+    [
+      row("a", "es", "long", 1, undefined, 2),
+      row("a", "es", "long", 1, undefined, 1),
+      row("a", "es", "short", 1),
+      row("a", "es", "long", 1),
+    ],
+  );
+  assert.equal(m.entries.length, 4);
+  assert.deepEqual(
+    m.entries.map((e) => e.guideId),
+    ["g-a-es", "g-a-es", "g-a-es-s1", "g-a-es-s2"],
+  );
+  assert.deepEqual(m.entries.slice(0, 2).map((e) => e.variant), ["long", "short"]);
+});
+
+test("#53: un lugar solo con puntos los incluye", () => {
+  const m = buildTripAudioManifest(["a"], [row("a", "es", "long", 1, undefined, 1)]);
+  assert.equal(m.entries.length, 1);
+});
+
+test("#53: un punto en en no entra si la guía general es es", () => {
+  const m = buildTripAudioManifest(
+    ["a"],
+    [row("a", "es", "long"), row("a", "es", "long", 1, undefined, 1), row("a", "en", "long", 1, undefined, 1)],
+  );
+  assert.deepEqual(m.entries.map((e) => e.guideId), ["g-a-es", "g-a-es-s1"]);
+});
 
 test("manifest prefers es over en", () => {
   const m = buildTripAudioManifest(["a"], [row("a", "en", "long"), row("a", "es", "long")]);

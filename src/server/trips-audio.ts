@@ -20,6 +20,7 @@ export async function getTripAudioManifest(
       placeId: guides.placeId,
       guideId: guides.id,
       language: guides.language,
+      stopPosition: guides.stopPosition,
       variant: guideAudios.variant,
       url: guideAudios.url,
       bytes: guideAudios.bytes,

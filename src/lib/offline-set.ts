@@ -16,6 +16,8 @@ export type GuideAudioRow = {
   placeId: string;
   guideId: string;
   language: string;
+  /** NULL = guía general; >= 1 = punto interno (#53). */
+  stopPosition: number | null;
   variant: AudioVariant;
   url: string;
   bytes: number;
@@ -47,25 +49,41 @@ export function buildTripAudioManifest(
     seenPlaces.add(placeId);
     const guidesMap = byPlace.get(placeId);
     if (!guidesMap) continue;
-    const candidates = [...guidesMap.values()];
+    const groups = [...guidesMap.values()];
+    const overviews = groups.filter((g) => g[0].stopPosition === null);
     const chosen =
-      candidates.find((g) => g[0].language === language) ??
-      [...candidates].sort((a, b) => a[0].language.localeCompare(b[0].language))[0];
-    if (!chosen) continue;
-    const ordered = [
-      ...chosen.filter((r) => r.variant === "long"),
-      ...chosen.filter((r) => r.variant === "short"),
-    ];
-    for (const r of ordered) {
-      if (seenUrls.has(r.url)) continue;
-      seenUrls.add(r.url);
-      entries.push({
-        url: r.url,
-        bytes: r.bytes,
-        guideId: r.guideId,
-        variant: r.variant,
-        placeId: r.placeId,
-      });
+      overviews.find((g) => g[0].language === language) ??
+      [...overviews].sort((a, b) => a[0].language.localeCompare(b[0].language))[0];
+    // Puntos internos (#53): mismo idioma que la guía general; sin ella, el de `language`
+    // o, si no hay, el menor idioma presente.
+    const stopGroups = groups.filter((g) => g[0].stopPosition !== null);
+    const wanted = chosen?.[0].language ?? language;
+    const stopLanguage = stopGroups.some((g) => g[0].language === wanted)
+      ? wanted
+      : [...stopGroups].sort((a, b) => a[0].language.localeCompare(b[0].language))[0]?.[0].language;
+    const stops = stopGroups
+      .filter((g) => g[0].language === stopLanguage)
+      .sort(
+        (a, b) =>
+          (a[0].stopPosition ?? 0) - (b[0].stopPosition ?? 0) ||
+          a[0].guideId.localeCompare(b[0].guideId),
+      );
+    for (const group of chosen ? [chosen, ...stops] : stops) {
+      const ordered = [
+        ...group.filter((r) => r.variant === "long"),
+        ...group.filter((r) => r.variant === "short"),
+      ];
+      for (const r of ordered) {
+        if (seenUrls.has(r.url)) continue;
+        seenUrls.add(r.url);
+        entries.push({
+          url: r.url,
+          bytes: r.bytes,
+          guideId: r.guideId,
+          variant: r.variant,
+          placeId: r.placeId,
+        });
+      }
     }
   }
   return { entries, totalBytes: entries.reduce((sum, e) => sum + e.bytes, 0) };

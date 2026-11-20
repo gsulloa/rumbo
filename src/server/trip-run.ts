@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { guideAudios, guides, trips, type AudioVariant } from "@/db/schema";
@@ -43,7 +43,11 @@ export async function getTripRun(userId: string, tripId: string): Promise<TripRu
   const guideMap: Record<string, RunGuide> = {};
   if (placeIds.length > 0) {
     const rows = await db.query.guides.findMany({
-      where: and(eq(guides.userId, userId), inArray(guides.placeId, placeIds)),
+      where: and(
+        eq(guides.userId, userId),
+        inArray(guides.placeId, placeIds),
+        isNull(guides.stopPosition),
+      ),
       columns: {
         id: true,
         placeId: true,

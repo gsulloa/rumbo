@@ -8,11 +8,19 @@ import { AddToTripButton } from "@/components/places/add-to-trip-button";
 import { DirectionsLink } from "@/components/places/directions-link";
 import { PlaceGuidePlayer } from "@/components/places/place-guide-player";
 import { PlaceMiniMap } from "@/components/places/place-mini-map";
+import { SiteQueue } from "@/components/places/site-queue";
+import { StopPlayButton } from "@/components/places/stop-play-button";
+import { formatAudioMinutes } from "@/lib/guide-track";
 import { isHttpsUrl, mergeSources } from "@/lib/library";
+import { siteQueueTracks, splitSiteGuides, stopDuration } from "@/lib/site-stops";
 import { requireUser } from "@/server/auth";
-import { getPlaceDetail, pickGuide } from "@/server/guides";
+import { getPlaceDetail } from "@/server/guides";
 
 export const metadata = { title: "Lugar" };
+
+function durationLabel(d: { seconds: number; estimated: boolean }): string {
+  return `${d.estimated ? "≈ " : ""}${formatAudioMinutes(d.seconds)}`;
+}
 
 export default function PlacePage({ params }: PageProps<"/lugares/[slug]">) {
   return (
@@ -44,9 +52,15 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
   const place = await getPlaceDetail(userId, key);
   if (!place) notFound();
 
-  const guide = pickGuide(place.guides);
+  const { overview: guide, stops } = splitSiteGuides(place.guides);
   const photos = place.photos.filter((p) => isHttpsUrl(p.url));
-  const sources = mergeSources(place.sources, guide?.sources ?? []);
+  const sources = mergeSources(place.sources, guide?.sources ?? [], ...stops.map((s) => s.sources));
+  const queueTracks = siteQueueTracks(place.name, guide, stops);
+  const stopDurations = stops.map(stopDuration);
+  const stopsTotal = durationLabel({
+    seconds: stopDurations.reduce((sum, d) => sum + d.seconds, 0),
+    estimated: stopDurations.some((d) => d.estimated),
+  });
   const summary = place.summary ?? guide?.summary;
   const place2 = [place.city, place.country].filter(Boolean).join(", ");
 
@@ -102,13 +116,61 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
             <GuideMarkdown>{guide.body}</GuideMarkdown>
           </section>
         </>
-      ) : (
+      ) : stops.length === 0 ? (
         <Card>
           <CardContent className="text-sm text-muted-foreground">
             Sin audioguía todavía.
           </CardContent>
         </Card>
-      )}
+      ) : null}
+
+      {stops.length > 0 ? (
+        <section className="flex flex-col gap-3" aria-labelledby="dentro-del-sitio">
+          <h2 id="dentro-del-sitio" className="text-lg font-semibold">
+            Dentro del sitio
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {stops.length === 1 ? "1 punto" : `${stops.length} puntos`} · orden recomendado ·{" "}
+            {stopsTotal}
+          </p>
+          <ol className="flex flex-col gap-3">
+            {stops.map((s, i) => {
+              const stopTrack = siteQueueTracks(place.name, null, [s])[0];
+              const label = durationLabel(stopDurations[i]);
+              return (
+                <li key={s.id}>
+                  <Card>
+                    <CardContent className="flex flex-col gap-2">
+                      <div className="flex items-start gap-3">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium">
+                          {i + 1}
+                        </span>
+                        <div className="flex flex-col gap-1">
+                          <h3 className="font-medium">{s.title}</h3>
+                          <p className="text-sm text-muted-foreground">{s.summary}</p>
+                        </div>
+                      </div>
+                      {stopTrack ? (
+                        <StopPlayButton track={stopTrack} durationLabel={label} />
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          Audio pendiente · {label} de lectura
+                        </p>
+                      )}
+                      <details className="text-sm">
+                        <summary className="flex min-h-11 cursor-pointer items-center font-medium">
+                          Leer el texto
+                        </summary>
+                        <GuideMarkdown>{s.body}</GuideMarkdown>
+                      </details>
+                    </CardContent>
+                  </Card>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ) : null}
 
       {photos.length > 0 ? (
         <section className="flex flex-col gap-3">
@@ -167,6 +229,7 @@ async function PlaceContent({ params }: { params: PageProps<"/lugares/[slug]">["
           </ul>
         </section>
       ) : null}
+      {queueTracks.length >= 2 ? <SiteQueue tracks={queueTracks} /> : null}
     </div>
   );
 }
