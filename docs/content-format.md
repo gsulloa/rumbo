@@ -126,6 +126,33 @@ ruta que no contiene rutas) y sin ciclos (incluida la autorreferencia).
 - `missing`: audio declarado sin archivo: aviso; el texto se importa igual.
 - Uso completo en [content-import.md](./content-import.md).
 
+## Ruta solicitada (carpeta del agente, #85)
+
+El agente de contenido resuelve las solicitudes `route` escribiendo, dentro de su sandbox
+(`agent/routes/<unitId>/`), una carpeta con el mismo formato que `content-import`, pero **cerrada**:
+
+```text
+routes/<unitId>/route.json                    # parseRouteContent; solo ítems { "place": … }
+routes/<unitId>/places/<slug>/place.json      # lugar NUEVO (parsePlaceContent)
+routes/<unitId>/places/<slug>/guide.es.json   # su guía general (parseGuideContent), obligatoria
+```
+
+`pnpm content-worker apply-route <carpeta> --request <id> [--commit]` la valida y la aplica todo o
+nada. Reglas (`planRouteApply`; reúne todos los errores):
+
+- 4–12 paradas, sin repetidas, todas `{ "place": … }` (una ruta solicitada no contiene otras rutas);
+  `description` obligatoria; el slug de la ruta no existe como ruta curada.
+- Lugares nuevos: ≤ 5; el slug no existe en el catálogo ni coincide su `osm`/`wikidata` con un lugar
+  existente (el error cita el slug existente para referenciarlo); cada uno se usa en la ruta.
+- Guía de cada lugar nuevo: `placeSlug` = su lugar, general (sin `stop`), slug `<slug>-es`, que no
+  exista.
+- Todo ítem resuelve a un lugar del catálogo o a un lugar nuevo.
+- Geografía (`routeGeometryProblems`): paradas dentro de la zona de búsqueda de la solicitud
+  (+ 0,5 km); tramos ≤ 3 km a pie o ≤ 100 km en coche; recorrido total ≤ 15 km a pie o ≤ 400 km en
+  coche. La duración no se valida.
+- Modo coche: la ruta se crea con `walking_speed_kmh = 30` para que la estimación de minutos de la
+  app sea razonable.
+
 ## Validar a mano
 
 `pnpm content-worker apply-guide <archivo.json>` (dry-run) valida una guía contra el schema y contra la
