@@ -10,14 +10,34 @@ import {
   resultsFileSchema,
   sanitizeReason,
 } from "./results.ts";
+import { checkRouteDir } from "./route-dir.ts";
 import type { AgentUnit } from "./units.ts";
 
-const unit = (n: number, kind: AgentUnit["kind"] = "guide", slug = "lugar"): AgentUnit => ({
+const unit = (
+  n: number,
+  kind: "guide" | "stops" | "backfill" = "guide",
+  slug = "lugar",
+): AgentUnit => ({
   unitId: `u${n}`,
   kind,
   requestId: kind === "backfill" ? null : `00000000-0000-4000-8000-00000000000${n}`,
   placeSlug: slug,
   note: null,
+});
+const brief = {
+  area: { name: "Alicante", center: { lat: 38.345, lng: -0.481 }, bbox: [-0.52, 38.32, -0.44, 38.37] as [number, number, number, number] },
+  durationMinutes: 240 as const,
+  mode: "walk" as const,
+  theme: null,
+};
+const routeUnit = (n: number): AgentUnit => ({
+  unitId: `u${n}`,
+  kind: "route",
+  requestId: `00000000-0000-4000-8000-00000000000${n}`,
+  placeSlug: null,
+  note: "Ruta de medio día por el casco antiguo",
+  brief,
+  startPlaceSlug: null,
 });
 
 describe("sanitizeReason", () => {
@@ -180,5 +200,101 @@ describe("checkGuideFiles", () => {
   it("rechaza una guía general en una solicitud stops", async () => {
     const r = await checkGuideFiles(unit(1, "stops"), [path.join(tmp, "ok.json")]);
     assert.equal(r.ok, false);
+  });
+});
+
+describe("route en results.json y planOutcomes", () => {
+  const parse = (r: unknown) => resultsFileSchema.safeParse({ results: [r] }).success;
+  it("acepta ready con route y rechaza mezclar route y files", () => {
+    assert.equal(parse({ unitId: "u1", status: "ready", route: "alicante-medio-dia" }), true);
+    assert.equal(parse({ unitId: "u1", status: "ready", route: "x", files: ["a.json"] }), false);
+    assert.equal(parse({ unitId: "u1", status: "ready", route: "../x" }), false);
+  });
+  it("una unidad route con route aplica; con files falla", () => {
+    const ok = planOutcomes([routeUnit(1)], [{ unitId: "u1", status: "ready", route: "r-1" }], "fb");
+    const p = ok.plans[0];
+    assert.equal(p.action, "apply-route");
+    assert.equal(p.action === "apply-route" ? p.routeSlug : null, "r-1");
+    const bad = planOutcomes([routeUnit(1)], [{ unitId: "u1", status: "ready", files: ["a.json"] }], "fb");
+    assert.equal(bad.plans[0].action, "fail");
+  });
+  it("una unidad de lugar con route falla", () => {
+    const r = planOutcomes([unit(1)], [{ unitId: "u1", status: "ready", route: "r-1" }], "fb");
+    assert.equal(r.plans[0].action, "fail");
+  });
+  it("una unidad route puede fallar con motivo", () => {
+    const r = planOutcomes([routeUnit(1)], [{ unitId: "u1", status: "failed", reason: "Zona amplia" }], "fb");
+    assert.deepEqual(r.plans[0], { unit: routeUnit(1), action: "fail", reason: "Zona amplia" });
+  });
+});
+
+describe("checkRouteDir", () => {
+  let tmp: string;
+  const routeJson = (slug = "mi-ruta") =>
+    JSON.stringify({
+      schemaVersion: 1,
+      slug,
+      name: "Mi ruta",
+      description: "d",
+      items: [{ place: "a" }, { place: "b" }, { place: "c" }, { place: "d" }],
+    });
+  const mk = async (name: string, files: Record<string, string> = { "route.json": routeJson() }) => {
+    const agent = path.join(tmp, name);
+    const dir = path.join(agent, "routes", "u1");
+    await mkdir(dir, { recursive: true });
+    for (const [rel, content] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(dir, rel)), { recursive: true });
+      await writeFile(path.join(dir, rel), content);
+    }
+    return agent;
+  };
+  before(async () => {
+    tmp = await mkdtemp(path.join(os.tmpdir(), "rumbo-routedir-"));
+  });
+  after(() => rm(tmp, { recursive: true, force: true }));
+
+  it("acepta una carpeta válida y lista los lugares nuevos ordenados", async () => {
+    const agent = await mk("ok", {
+      "route.json": routeJson(),
+      "places/zeta/place.json": "{}",
+      "places/zeta/guide.es.json": "{}",
+      "places/alfa/place.json": "{}",
+      "places/alfa/guide.es.json": "{}",
+    });
+    const r = await checkRouteDir(agent, "u1", "mi-ruta");
+    assert.equal(r.ok, true);
+    if (r.ok) assert.deepEqual(r.newPlaceSlugs, ["alfa", "zeta"]);
+  });
+  it("rechaza un symlink en places/", async () => {
+    const agent = await mk("sym");
+    await mkdir(path.join(agent, "routes", "u1", "places"));
+    await symlink(tmp, path.join(agent, "routes", "u1", "places", "enlace"));
+    assert.equal((await checkRouteDir(agent, "u1", "mi-ruta")).ok, false);
+  });
+  it("rechaza un archivo extra", async () => {
+    const agent = await mk("extra", { "route.json": routeJson(), "notes.txt": "x" });
+    assert.equal((await checkRouteDir(agent, "u1", "mi-ruta")).ok, false);
+  });
+  it("rechaza si falta guide.es.json", async () => {
+    const agent = await mk("noguide", { "route.json": routeJson(), "places/nuevo/place.json": "{}" });
+    assert.equal((await checkRouteDir(agent, "u1", "mi-ruta")).ok, false);
+  });
+  it("rechaza un slug distinto al del resultado", async () => {
+    const agent = await mk("slug");
+    const r = await checkRouteDir(agent, "u1", "otra-ruta");
+    assert.equal(r.ok, false);
+  });
+  it("rechaza archivos grandes", async () => {
+    const agent = await mk("big", { "route.json": "x".repeat(300 * 1024) });
+    assert.equal((await checkRouteDir(agent, "u1", "mi-ruta")).ok, false);
+  });
+  it("rechaza que la carpeta de la unidad sea un symlink", async () => {
+    const agent = path.join(tmp, "dirlink");
+    await mkdir(path.join(agent, "routes"), { recursive: true });
+    const real = path.join(tmp, "real-route");
+    await mkdir(real);
+    await writeFile(path.join(real, "route.json"), routeJson());
+    await symlink(real, path.join(agent, "routes", "u1"));
+    assert.equal((await checkRouteDir(agent, "u1", "mi-ruta")).ok, false);
   });
 });

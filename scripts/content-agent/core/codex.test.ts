@@ -42,7 +42,7 @@ describe("buildCodexConfig", () => {
       path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "text-agent.ts"),
       "utf8",
     );
-    assert.ok(/\["", "places", "refs", "guides", "tmp"\]/.test(src));
+    assert.ok(/\["", "places", "refs", "guides", "tmp", "catalog", "routes"\]/.test(src));
   });
   it("no abre el sandbox", () => {
     assert.ok(!cfg.includes("sandbox_mode"));
