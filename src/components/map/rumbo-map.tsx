@@ -213,6 +213,7 @@ export function RumboMap({
   onViewChange,
   onBasemapPois,
   initialView,
+  onUserInteract,
   className,
 }: RumboMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -228,6 +229,9 @@ export function RumboMap({
   });
   const emitBasemapPois = useEffectEvent((s: BasemapPoiSnapshot) => {
     onBasemapPois?.(s);
+  });
+  const userInteracted = useEffectEvent(() => {
+    onUserInteract?.();
   });
   const wantsBasemapPois = useEffectEvent(() => onBasemapPois !== undefined);
   const markerClicked = useEffectEvent((circleLayerId: string, markerId: string) => {
@@ -344,6 +348,9 @@ export function RumboMap({
       emitViewSoon();
     });
     instance.on("moveend", emitViewSoon);
+    instance.on("movestart", (e) => {
+      if ((e as { originalEvent?: unknown }).originalEvent) userInteracted();
+    });
     type Hit = { feature: MapGeoJSONFeature; isCluster: boolean };
     const hitAt = (point: { x: number; y: number }): Hit | null => {
       const clusterIds = [...clusterLayerToSourceRef.current.keys()];
@@ -506,6 +513,11 @@ export function RumboMap({
     if (!map || !fitTo) return;
     const key = JSON.stringify([fitTo, fitKey ?? null]);
     if (key === lastFitKeyRef.current) return;
+    if (typeof fitTo === "object" && "center" in fitTo) {
+      map.jumpTo({ center: [fitTo.center.lng, fitTo.center.lat], zoom: fitTo.zoom });
+      lastFitKeyRef.current = key;
+      return;
+    }
     let bbox;
     if (fitTo === "markers") {
       bbox = boundsOf((layers ?? []).flatMap((l) => l.markers));

@@ -14,7 +14,7 @@ issue de orquestación del MVP, no en el setup):
 - **Seguimiento:** recorrer una ruta con la ubicación del dispositivo y registrar visitas.
 - **Contenido en la DB:** guías y audios viven solo en la base de datos y en Vercel Blob. Se piden
   desde la app (`/solicitudes`) y los completa en local el worker `pnpm content-worker`, con un
-  agente Claude Code para el texto y Kokoro para el audio. El repo no contiene textos ni audios de
+  agente local (Codex CLI, `scripts/content-agent/`) para el texto y Kokoro para el audio. El repo no contiene textos ni audios de
   guías.
 - Login con Google (Neon Auth). **Catálogo común:** lugares, guías, audios y rutas curadas los ve
   todo usuario autenticado y solo los escribe el worker/importador offline. **Datos personales**
@@ -154,7 +154,10 @@ Una rama por issue (`feat/<issue>-<slug>`) desde `main`; nunca commitear en `mai
 - **Sin SQL crudo con interpolación**: Drizzle o `sql` con parámetros.
 - Secretos solo en variables de entorno; nada sensible en código ni en el cliente.
 - La ubicación del usuario se usa solo en el cliente mientras sigue una ruta; no se guarda
-  un rastro continuo en la DB salvo que una issue lo pida explícitamente.
+  un rastro continuo en la DB salvo que una issue lo pida explícitamente. La coordenada del
+  usuario nunca se envía ni se guarda; el bbox del viewport (p. ej. ~1 km alrededor del usuario
+  tras centrar el mapa) sí se usa para consultar POIs (Overpass, Wikipedia, `matchOsmPlaces`) y
+  no se persiste.
 
 ## Límites de capa gratuita
 
