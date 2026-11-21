@@ -116,7 +116,7 @@ function expectText(u: AgentUnit): string {
     case "backfill":
       return `exactamente 1 guía general nueva: guides/${u.placeSlug}-es.json`;
     case "route":
-      return `una ruta curada en routes/${u.unitId}/route.json con 4–12 paradas (items solo { "place": "<slug>" }), y por cada lugar NUEVO routes/${u.unitId}/places/<slug>/place.json + guide.es.json; los lugares del catálogo se referencian por slug sin copiarlos`;
+      return `una ruta curada en routes/${u.unitId}/route.json con 4–12 paradas (items solo { "place": "<slug>" }), y por cada lugar NUEVO routes/${u.unitId}/places/<slug>/place.json + guide.es.json; los lugares del catálogo se referencian por slug sin copiarlos. Escribe cada archivo con apply_patch (uno por llamada), sin scripts`;
   }
 }
 
