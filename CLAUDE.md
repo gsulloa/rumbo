@@ -14,7 +14,7 @@ issue de orquestación del MVP, no en el setup):
 - **Seguimiento:** recorrer una ruta con la ubicación del dispositivo y registrar visitas.
 - **Contenido en la DB:** guías y audios viven solo en la base de datos y en Vercel Blob. Se piden
   desde la app (`/solicitudes`) y los completa en local el worker `pnpm content-worker`, con un
-  agente Claude Code para el texto y Kokoro para el audio. El repo no contiene textos ni audios de
+  agente local (Codex CLI, `scripts/content-agent/`) para el texto y Kokoro para el audio. El repo no contiene textos ni audios de
   guías.
 - Login con Google (Neon Auth). **Catálogo común:** lugares, guías, audios y rutas curadas los ve
   todo usuario autenticado y solo los escribe el worker/importador offline. **Datos personales**

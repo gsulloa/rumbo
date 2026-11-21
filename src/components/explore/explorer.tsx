@@ -7,26 +7,23 @@ import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LazyRumboMap } from "@/components/map/lazy-rumbo-map";
 import {
-  DEFAULT_MAP_CENTER,
   type BasemapPoiSnapshot,
   type Bbox,
   type FitTo,
   type MapLayer,
   type MapView,
 } from "@/lib/map-types";
-import { OSM_MIN_ZOOM } from "@/lib/overpass";
+import { MAP_FALLBACK_VIEW, userStartView } from "@/lib/map-start";
 import { DestinationSearch } from "./destination-search";
 import { EXPLORER_FRAME_CLASS } from "./explorer-frame";
 import { useGuidesLayer } from "./guides-layer";
 import { useOsmLayer } from "./osm-layer";
 import { TripDraftTray } from "./trip-draft-tray";
 import { parseExploreMode, type ExploreDestination, type ExploreMode } from "./types";
+import { useStartLocation } from "./use-start-location";
 import { useTripDraft } from "./use-trip-draft";
 
 type LayerKey = "guides" | "osm";
-
-// Abre al umbral de OSM para que "Explorar todo" cargue sin hacer zoom (#31).
-const EXPLORER_INITIAL_VIEW = { center: DEFAULT_MAP_CENTER, zoom: OSM_MIN_ZOOM };
 
 export function Explorer() {
   const searchParams = useSearchParams();
@@ -36,7 +33,14 @@ export function Explorer() {
   const [basemapPois, setBasemapPois] = useState<BasemapPoiSnapshot | null>(null);
   const [selection, setSelection] = useState<{ layerId: LayerKey; id: string } | null>(null);
   const [fit, setFit] = useState<{ fitTo?: FitTo; key: number }>({ key: 0 });
+  const [interacted, setInteracted] = useState(false);
+  const [jumpPending, setJumpPending] = useState(false);
   const { setDestination } = useTripDraft();
+  const markInteracted = useCallback(() => setInteracted(true), []);
+  const onBasemapPois = useCallback((s: BasemapPoiSnapshot) => {
+    setBasemapPois(s);
+    setJumpPending(false);
+  }, []);
 
   const onSelectGuides = useCallback(
     (id: string | null) => setSelection(id ? { layerId: "guides", id } : null),
@@ -48,22 +52,36 @@ export function Explorer() {
   );
 
   const requestFit = useCallback(
-    (bbox: Bbox) => setFit((f) => ({ fitTo: { bbox }, key: f.key + 1 })),
+    (bbox: Bbox) => {
+      setInteracted(true);
+      setFit((f) => ({ fitTo: { bbox }, key: f.key + 1 }));
+    },
     [],
   );
 
+  const { gated } = useStartLocation((pos) => {
+    if (interacted) return;
+    const v = userStartView(pos);
+    if (!v) return;
+    setJumpPending(true);
+    setFit((f) => ({ fitTo: v, key: f.key + 1 }));
+  });
+  const holdLayers = !interacted && (gated || jumpPending);
+  const layerView = holdLayers ? null : view;
+  const layerBasemapPois = holdLayers ? null : basemapPois;
+
   const guides = useGuidesLayer({
-    view,
+    view: layerView,
     active: mode === "guias",
     selectedId: selection?.layerId === "guides" ? selection.id : null,
     onSelect: onSelectGuides,
   });
   const osm = useOsmLayer({
-    view,
+    view: layerView,
     active: mode === "todo",
     selectedId: selection?.layerId === "osm" ? selection.id : null,
     onSelect: onSelectOsm,
-    basemapPois,
+    basemapPois: layerBasemapPois,
     requestFit,
   });
 
@@ -84,6 +102,7 @@ export function Explorer() {
   }
 
   function onMarkerClick(layerId: string, id: string) {
+    setInteracted(true);
     if (layerId === "guides" || layerId === "osm") setSelection({ layerId, id });
   }
 
@@ -97,10 +116,11 @@ export function Explorer() {
       <div className="relative min-h-0 flex-1">
         <LazyRumboMap
           layers={layers}
-          initialView={EXPLORER_INITIAL_VIEW}
+          initialView={MAP_FALLBACK_VIEW}
           onMarkerClick={onMarkerClick}
           onViewChange={setView}
-          onBasemapPois={setBasemapPois}
+          onBasemapPois={onBasemapPois}
+          onUserInteract={markInteracted}
           fitTo={fit.fitTo}
           fitKey={fit.key}
         />

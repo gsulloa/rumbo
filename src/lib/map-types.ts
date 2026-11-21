@@ -25,7 +25,7 @@ export type MapLayer = {
   /** Agrupa los marcadores "external" no destacados. Constante para un mismo id. */
   cluster?: boolean;
 };
-export type FitTo = "markers" | "route" | { bbox: Bbox };
+export type FitTo = "markers" | "route" | { bbox: Bbox } | { center: LatLng; zoom: number };
 /** Feature de un vector tile del mapa base, ya plano (sin tipos de maplibre). */
 export type BasemapFeature = {
   id: number | string | undefined;
@@ -55,6 +55,8 @@ export type RumboMapProps = {
   /** Tras cada moveend (debounced) y con los tiles cargados: POIs turísticos del mapa base. */
   onBasemapPois?: (snapshot: BasemapPoiSnapshot) => void;
   initialView?: { center: LatLng; zoom: number };
+  /** Gesto del usuario que mueve el mapa (arrastre, zoom, botones). No se llama en movimientos programáticos. */
+  onUserInteract?: () => void;
   /** Del wrapper externo (posicionado `absolute inset-0` por defecto). */
   className?: string;
 };
