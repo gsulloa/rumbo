@@ -28,6 +28,25 @@ describe("parseWorkerCli", () => {
 
   it("falla con un uuid inválido", () => usageError(["claim", "no-uuid"]));
 
+  it("catalog parsea --bbox (con negativos) y valida", () => {
+    const cmd = run(["catalog", "--bbox", "-0.52,38.32,-0.44,38.37"]);
+    assert.deepEqual(cmd.bbox, [-0.52, 38.32, -0.44, 38.37]);
+    assert.equal(cmd.limit, 200);
+    usageError(["catalog"]);
+    usageError(["catalog", "--bbox", "1,2,3"]);
+    usageError(["catalog", "--bbox", "5,2,3,4"]);
+    usageError(["catalog", "--bbox", "-0.52,38.32,-0.44,38.37", "--limit", "301"]);
+  });
+
+  it("apply-route exige --request y un directorio", () => {
+    usageError(["apply-route", "/x"]);
+    const cmd = run(["apply-route", "/x", "--request", ID, "--commit"]);
+    assert.equal(cmd.dir, "/x");
+    assert.equal(cmd.request, ID);
+    assert.equal(cmd.commit, true);
+    assert.equal(cmd.keep, false);
+  });
+
   it("claim acepta un uuid y dry-run por defecto", () => {
     const cmd = run(["claim", ID]);
     assert.equal(cmd.commit, false);

@@ -332,14 +332,14 @@ Algunos sitios grandes tienen partes con guía propia (la Sala de Contratación 
 - **La ficha sigue con 1 consulta:** `getPlaceDetail` trae las solicitudes abiertas con `with: contentRequests` en la misma consulta relacional.
 - **`/solicitudes`:** una consulta por página, keyset `(created_at desc, id desc)` de 20 con `?cursor=<iso>_<uuid>`; un cursor inválido muestra la primera página.
 - **Sin polling:** el estado se ve al recargar o navegar.
-- **Rutas (#84):** `/rutas/solicitar` (o «Solicitar una ruta desde aquí» en la ficha y la hoja del mapa). Texto libre obligatorio + zona (buscador de destinos) + duración, modo y temática opcionales. Máximo 3 abiertas por usuario y sin dedup por texto. Al completarse, `/solicitudes` enlaza a la ruta curada. Las resuelve el agente (#85).
+- **Rutas (#84):** `/rutas/solicitar` (o «Solicitar una ruta desde aquí» en la ficha y la hoja del mapa). Texto libre obligatorio + zona (buscador de destinos) + duración, modo y temática opcionales. Máximo 3 abiertas por usuario y sin dedup por texto. Al completarse, `/solicitudes` enlaza a la ruta curada. Las resuelve el agente (#85) con `catalog` + `apply-route`: el resultado es una ruta curada (`user_id` nulo, con slug) enlazada por `route_id`.
 - **La app nunca procesa solicitudes:** las toma un worker offline (#68).
 - Archivos: `src/lib/content-requests.ts`, `src/server/content-requests.ts`, `src/app/actions/content-requests.ts`, `src/components/{places/request-content-button,requests/cancel-request-button}.tsx`.
 
 ### Worker de contenido (#68)
 
 - **CLI local** (`pnpm content-worker`, postgres.js, sin Vercel): reutiliza `scripts/content-import/core/*` y no pasa por funciones ni por `src/server/*`. Sin `--email`: trabaja sobre el catálogo común y la cola global de solicitudes (de todos los usuarios) con la credencial de admin; el usuario de una solicitud solo indica quién la pidió. `--email` da error de uso (código 2).
-- **Subcomandos:** `queue`, `show`, `stats` (JSON, solo lectura); `claim`, `done`, `fail`, `apply-guide`, `audio` y `run` (dry-run salvo `--commit`).
+- **Subcomandos:** `queue`, `show`, `stats`, `catalog` (JSON, solo lectura); `claim`, `done`, `fail`, `apply-guide`, `apply-route`, `audio` y `run` (dry-run salvo `--commit`). `apply-route` aplica una ruta solicitada (lugares nuevos, guías, ruta curada y cierre de la solicitud) todo o nada en una transacción.
 - **Directorio de trabajo fuera del repo** (`RUMBO_WORKER_DIR`): el worker se niega a usar o leer archivos del repo; ningún texto ni audio queda en git.
 - **Audio al día:** `guide_audios.content_version >= guides.content_version` por variante (`long` siempre; `short` solo en guías generales con guion corto). Cambiar el guion exige subir `contentVersion`.
 - **Bloqueo por `content_hash`:** al registrar un audio, la transacción hace `select … for update` de la guía con su hash; si cambió mientras corría Kokoro, no se registra.

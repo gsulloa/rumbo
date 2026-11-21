@@ -1,5 +1,31 @@
 // Tipos compartidos del worker de contenido. Solo tipos: sin código de runtime.
 import type { AudioVariant } from "../../../src/db/schema.ts";
+import type { RouteBrief } from "../../../src/lib/route-requests.ts";
+
+export type CatalogPlace = {
+  slug: string;
+  name: string;
+  summary: string | null;
+  city: string | null;
+  country: string | null;
+  lat: number;
+  lng: number;
+  categories: string[];
+  origin: "curated" | "osm" | "wikipedia";
+  estimatedVisitMinutes: number;
+  wikidataId: string | null;
+  osm: { type: "node" | "way" | "relation"; id: number } | null;
+  hasGuide: boolean;
+  hasAudio: boolean;
+  stops: number;
+};
+export type CatalogRoute = { slug: string; name: string; description: string | null; places: string[] };
+export type CatalogView = {
+  bbox: [number, number, number, number];
+  places: CatalogPlace[];
+  routes: CatalogRoute[];
+  truncated: boolean;
+};
 
 export type RequestKind = "guide" | "stops" | "audio" | "route";
 export type RequestStatus = "pending" | "in_progress" | "done" | "failed";
@@ -24,7 +50,10 @@ export type QueueRequest = {
   note: string | null;
   createdAt: string; // ISO
   claimedAt: string | null; // ISO
-  place: QueuePlace;
+  /** null en solicitudes `route` sin lugar de partida. */
+  place: QueuePlace | null;
+  /** Parámetros de la solicitud `route`; null en el resto. */
+  brief: RouteBrief | null;
   guide: {
     slug: string;
     title: string;

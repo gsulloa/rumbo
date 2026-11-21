@@ -19,6 +19,8 @@ export type WorkerCommand =
       keep: boolean;
       commit: boolean;
     })
+  | ({ name: "catalog"; bbox: [number, number, number, number]; limit: number })
+  | ({ name: "apply-route"; dir: string; request: string; keep: boolean; commit: boolean })
   | ({
       name: "audio";
       target: string | null;
@@ -43,6 +45,8 @@ const SUBCOMMANDS = [
   "done",
   "fail",
   "apply-guide",
+  "catalog",
+  "apply-route",
   "audio",
   "run",
 ] as const;
@@ -56,6 +60,8 @@ const ALLOWED: Record<Sub, string[]> = {
   done: ["commit"],
   fail: ["commit", "reason"],
   "apply-guide": ["commit", "request", "force", "keep"],
+  catalog: ["bbox", "limit"],
+  "apply-route": ["commit", "request", "keep"],
   audio: ["commit", "request", "force", "missing", "preview-dir", "voice", "device", "limit"],
   run: ["commit", "limit", "voice", "device"],
 };
@@ -75,6 +81,8 @@ Subcomandos:
   fail <id> --reason "<motivo>" [--commit]              Marca la solicitud como failed
   apply-guide <archivo...> [--request <id>] [--force] [--keep] [--commit]
                                                         Aplica guías JSON (todas o ninguna)
+  catalog --bbox w,s,e,n [--limit N]                    Lugares y rutas curadas de una zona en JSON (solo lectura)
+  apply-route <dir> --request <id> [--keep] [--commit]  Aplica una ruta solicitada (lugares nuevos, guías y ruta curada; todo o nada)
   audio <guía|lugar> | --missing | --request <id>
         [--limit N] [--force] [--voice V] [--device cpu|mps]
         [--preview-dir <ruta>] [--commit]               Genera con Kokoro, sube a Blob y registra
@@ -99,13 +107,25 @@ function usage(message: string): never {
   throw new ImportError("usage", message);
 }
 
-function parseLimit(raw: string | undefined, fallback: number): number {
+function parseLimit(raw: string | undefined, fallback: number, max = 200): number {
   if (raw === undefined) return fallback;
   const n = Number(raw);
-  if (!Number.isInteger(n) || n < 1 || n > 200) {
-    usage(`--limit debe ser un entero entre 1 y 200 (recibido '${raw}')`);
+  if (!Number.isInteger(n) || n < 1 || n > max) {
+    usage(`--limit debe ser un entero entre 1 y ${max} (recibido '${raw}')`);
   }
   return n;
+}
+
+function parseBbox(raw: string | undefined): [number, number, number, number] {
+  const fail = (): never => usage(`--bbox debe ser w,s,e,n en grados (recibido '${raw ?? ""}')`);
+  if (raw === undefined) return fail();
+  const parts = raw.split(",");
+  if (parts.length !== 4) return fail();
+  const nums = parts.map((p) => (p.trim() === "" ? NaN : Number(p)));
+  if (!nums.every(Number.isFinite)) return fail();
+  const [w, s, e, n] = nums;
+  if (w > e || s > n || w < -180 || e > 180 || s < -90 || n > 90) return fail();
+  return [w, s, e, n];
 }
 
 function parseUuid(raw: string | undefined, label: string): string {
@@ -132,10 +152,15 @@ export function parseWorkerCli(argv: string[]): ParsedWorkerCli {
   if (argv.includes("--email") || argv.some((a) => a.startsWith("--email="))) {
     usage("--email ya no existe: el worker trabaja sobre el catálogo común (ver docs/content-worker.md)");
   }
+  // parseArgs no acepta `--bbox -0.52,...` (valor que empieza por "-"); lo pasamos como `--bbox=...`.
+  const args = argv.flatMap((a, i) => {
+    if (i > 0 && argv[i - 1] === "--bbox") return [];
+    return a === "--bbox" && i + 1 < argv.length ? [`--bbox=${argv[i + 1]}`] : [a];
+  });
   let parsed;
   try {
     parsed = parseArgs({
-      args: argv,
+      args,
       strict: true,
       allowPositionals: true,
       options: {
@@ -147,6 +172,7 @@ export function parseWorkerCli(argv: string[]): ParsedWorkerCli {
         request: { type: "string" },
         force: { type: "boolean" },
         keep: { type: "boolean" },
+        bbox: { type: "string" },
         missing: { type: "boolean" },
         "preview-dir": { type: "string" },
         voice: { type: "string" },
@@ -231,6 +257,25 @@ export function parseWorkerCli(argv: string[]): ParsedWorkerCli {
           files: rest,
           request: values.request === undefined ? null : parseUuid(values.request, "--request"),
           force: values.force ?? false,
+          keep: values.keep ?? false,
+          commit,
+        },
+      };
+    case "catalog":
+      expectPositionals(0, 0, "ningún argumento posicional");
+      return {
+        kind: "run",
+        cmd: { name, bbox: parseBbox(values.bbox), limit: parseLimit(values.limit, 200, 300) },
+      };
+    case "apply-route":
+      expectPositionals(1, 1, "un <directorio>");
+      if (values.request === undefined) usage("apply-route exige --request <id>");
+      return {
+        kind: "run",
+        cmd: {
+          name,
+          dir: rest[0],
+          request: parseUuid(values.request, "--request"),
           keep: values.keep ?? false,
           commit,
         },

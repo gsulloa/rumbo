@@ -17,9 +17,9 @@ audio pasa por el repo.
 
 ## Subcomandos
 
-Todo lo que escribe (`claim`, `done`, `fail`, `apply-guide`, `audio`, `run`) es un **dry-run** salvo
-con `--commit`. `queue`, `show` y `stats` solo leen y escriben JSON puro en stdout (los mensajes
-van por stderr).
+Todo lo que escribe (`claim`, `done`, `fail`, `apply-guide`, `apply-route`, `audio`, `run`) es un
+**dry-run** salvo con `--commit`. `queue`, `show`, `stats` y `catalog` solo leen y escriben JSON puro
+en stdout (los mensajes van por stderr).
 
 | Subcomando | Qué hace |
 |---|---|
@@ -30,6 +30,8 @@ van por stderr).
 | `done <id> [--commit]` | Cierra la solicitud como `done`. |
 | `fail <id> --reason "…" [--commit]` | Cierra la solicitud como `failed` con el motivo (se ve en `/solicitudes`). |
 | `apply-guide <archivo...> [--request <id>] [--force] [--keep] [--commit]` | Valida y aplica guías JSON, todas o ninguna, en una transacción. Con `--request` cierra la solicitud. Borra los archivos al terminar, salvo con `--keep`. |
+| `catalog --bbox w,s,e,n [--limit N]` | Lugares (hasta 200 por defecto, máx. 300, por cercanía al centro, con `hasGuide`/`hasAudio`/`stops`) y rutas curadas (máx. 50) de una zona, en JSON. Solo lectura. |
+| `apply-route <dir> --request <id> [--keep] [--commit]` | Valida una ruta solicitada (carpeta con `route.json` y, opcional, `places/<slug>/{place.json,guide.es.json}`) y la aplica **todo o nada** en una transacción: lugares nuevos → guías → ruta curada → ítems → cierra la solicitud `route` enlazándola (`route_id`). Si la solicitud ya no está abierta, revierte todo (no duplica rutas). Borra la carpeta al terminar, salvo con `--keep`. |
 | `audio <guía\|lugar>` / `--missing` / `--request <id>` | Genera con Kokoro, sube a Blob y registra. Sin `--commit` muestra el plan y la duración estimada. `--preview-dir <ruta>` genera los MP3 sin tocar la DB ni Blob. |
 | `run [--limit N]` | Procesa las solicitudes de audio abiertas (las reclama, genera, sube y cierra). |
 
@@ -71,7 +73,10 @@ sea distinta: solo cambia el hash, no el contenido.
 }
 ```
 
-Las solicitudes `route` (#84) todavía no salen en `queue` ni en `show`: las procesa el runner a partir de #85.
+Las solicitudes `route` (#84) salen en `queue` con `kind: "route"`, `place: null` (o el lugar de
+partida) y `brief` (`area`, `durationMinutes`, `mode`, `theme`); `guide` es `null`. No salen en `show`
+(no son del lugar). Las resuelve el agente con `catalog` + `apply-route` (ver abajo);
+`apply-guide --request` las rechaza.
 
 `placesWithoutGuide` solo incluye lugares `curated` y `wikipedia`: los `osm` (cafés, tiendas…) solo
 entran con una solicitud explícita.
@@ -129,17 +134,26 @@ valida y aplica lo que el agente escribió.
 Flujo del runner:
 
 1. `queue --backfill` (el runner valida su salida con zod).
-2. Selección: solicitudes `guide`, luego `stops`, luego lugares sin guía; se ignoran las de audio;
-   una unidad por lugar; hasta `MAX_GUIDES`.
+2. Selección: solicitudes `guide`, luego `stops`, luego `route` (hasta `MAX_ROUTES`), luego lugares
+   sin guía; se ignoran las de audio; una unidad por lugar; hasta `MAX_GUIDES` (una ruta cuenta como
+   una unidad).
 3. `claim <id> --commit` **antes** de lanzar Codex: la solicitud se ve «en curso» en la app y, si el
    claim falla (otra ejecución la tiene), no se gastan tokens en ella. Si el runner muere a mitad,
    el mecanismo de 6 h del worker la devuelve a la cola.
 4. `show <lugar>` → `agent/places/<lugar>.json`.
-5. `codex exec` con el prompt y `agent/queue.json`.
+   - 4 bis (unidades `route`): `catalog --bbox <caja>` → `agent/catalog/<unidad>.json`. La caja la
+     calcula `routeSearchBbox(brief)`: la zona pedida ampliada a un mínimo y recortada a un máximo
+     (a pie 4–25 km; en coche 40–200 km). Si falla, la solicitud pasa a `failed`.
+5. `codex exec` con el prompt y `agent/queue.json` (timeout efectivo `max(CODEX_TIMEOUT_MIN, 45)` si
+   hay alguna unidad `route`).
 6. Validación de `agent/results.json`.
 7. `apply-guide <archivos> --request <id> --commit` o `fail <id> --reason "…" --commit`.
-8. `audio <lugar> --commit` por cada guía aplicada. Si falla, no se hace `fail` (el texto ya quedó
-   aplicado): `audio --missing` lo reintenta en la siguiente ejecución.
+   - 7 bis (unidades `route`): `checkRouteDir` y `apply-route agent/routes/<unidad> --request <id>
+     --commit`; si falla, `fail` con el motivo saneado (sin reintentos: el usuario puede volver a
+     pedirla).
+8. `audio <lugar> --commit` por cada guía aplicada (y por cada lugar nuevo de una ruta). Si falla,
+   no se hace `fail` (el texto ya quedó aplicado): `audio --missing` lo reintenta en la siguiente
+   ejecución.
 
 Si Codex falla, agota el tiempo o no entrega resultado para una unidad reclamada, el runner hace
 `fail` con un motivo; nunca queda `in_progress`. Una guía inválida pasa a `failed` con el error, sin
@@ -150,8 +164,9 @@ reintentos (puedes volver a pedirla desde la app).
 Bajo `$RUMBO_WORKER_DIR`:
 
 - `agent/`: directorio de trabajo del agente, regenerado en cada ejecución (el anterior queda como
-  `agent.prev`). Contiene `queue.json`, `places/`, `refs/` (prompt y schema), `guides/` (lo que
-  escribe el agente) y `results.json`.
+  `agent.prev`). Contiene `queue.json`, `places/`, `catalog/<unidad>.json` (vista del catálogo de
+  la zona, para unidades `route`), `refs/` (prompt y schemas), `guides/` y `routes/<unidad>/` (lo
+  que escribe el agente) y `results.json`.
 - `agent-report.md`: último mensaje del agente (también se imprime en el log).
 - `agent-prompt.md`: prompt de la última ejecución.
 
@@ -162,9 +177,13 @@ ajenas. Contrato de `results.json` (detalle en `prompt.md`, sección 5):
 ```json
 { "results": [
   { "unitId": "u1", "status": "ready", "files": ["lugar-es.json"] },
-  { "unitId": "u2", "status": "failed", "reason": "motivo" }
+  { "unitId": "u2", "status": "ready", "route": "alicante-casco-antiguo-medio-dia" },
+  { "unitId": "u3", "status": "failed", "reason": "motivo" }
 ] }
 ```
+
+Una unidad `route` lista declara `route` (el slug de `routes/<unidad>/route.json`), sin `files`; no
+se pueden mezclar. Para una `failed` el `reason` va dirigido al usuario (se ve en `/solicitudes`).
 
 ### Códigos de salida del runner
 
@@ -174,8 +193,10 @@ error); 2 por uso o configuración (login de Codex ausente, `RUMBO_CODEX_HOME` i
 
 ### Límites
 
-`MAX_GUIDES=3` unidades de texto, `AUDIO_LIMIT=20` guías por comando de audio y
-`CODEX_TIMEOUT_MIN=30` (entero 1–180; mata el proceso de Codex). `CODEX_MODEL` es opcional (`-m`).
+`MAX_GUIDES=3` unidades de texto, `MAX_ROUTES=1` rutas por ejecución (entero 0–3; 0 las desactiva),
+`AUDIO_LIMIT=20` guías por comando de audio y
+`CODEX_TIMEOUT_MIN=30` (entero 1–180; mata el proceso de Codex; con rutas, mínimo efectivo de 45).
+Una ruta solicitada tiene 4–12 paradas y como máximo 5 lugares nuevos (cada uno con su guía general). `CODEX_MODEL` es opcional (`-m`).
 Con ChatGPT no hay presupuesto en USD: aplican los límites de uso de tu plan.
 
 El lock (`$RUMBO_WORKER_DIR/.lock`) es un symlink atómico (`ln -s`) cuyo destino es el PID. Si otro
@@ -220,6 +241,10 @@ y `audio … --commit`. O `scripts/content-agent/run.sh text` para que lo haga e
    - archivos solo por nombre dentro de `agent/guides/`, sin symlinks y con realpath comprobado;
    - `parseGuideContent`, `placeSlug` y tipo de unidad;
    - `apply-guide` todo o nada;
+   - rutas: `checkRouteDir` (carpeta `routes/<unidad>/` sin symlinks, árbol cerrado
+     `route.json` + `places/<slug>/{place.json,guide.es.json}`, ≤ 256 KiB por archivo, ≤ 5 lugares
+     nuevos) y `apply-route` todo o nada, con validación geográfica (paradas dentro de la zona, tramos
+     y recorrido máximos);
    - motivo de `fail` saneado y pasado como argumento, sin shell.
 
 **Flags de `codex exec` (verificados en codex-cli 0.163.0):**
@@ -257,7 +282,7 @@ primero funciona y que `env` no muestra secretos (exporta antes una variable can
    nvm, deben estar en el `PATH` de un shell de login (`~/.zprofile`), porque `zsh -lc` no lee
    `~/.zshrc`; el plist añade `/opt/homebrew/bin` al `PATH`.
 1. Crea `~/.config/rumbo/content-agent.env` (ya no necesita `RUMBO_OWNER_EMAIL`) solo con las
-   opcionales: `MAX_GUIDES`, `AUDIO_LIMIT`, `CODEX_TIMEOUT_MIN`, `CODEX_MODEL`, `RUMBO_CODEX_HOME`.
+   opcionales: `MAX_GUIDES`, `MAX_ROUTES`, `AUDIO_LIMIT`, `CODEX_TIMEOUT_MIN`, `CODEX_MODEL`, `RUMBO_CODEX_HOME`.
 2. Instala el plist (reemplaza `__REPO__` y `__HOME__`):
 
    ```bash

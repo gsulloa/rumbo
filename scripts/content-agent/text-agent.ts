@@ -9,6 +9,7 @@ import {
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { routeSearchBbox } from "../../src/lib/route-requests.ts";
 import { isInside, resolveWorkDir } from "../content-worker/core/workdir.ts";
 import {
   assertNotInTmp,
@@ -27,6 +28,7 @@ import {
   sanitizeReason,
   type UnitPlan,
 } from "./core/results.ts";
+import { checkRouteDir } from "./core/route-dir.ts";
 import {
   agentQueueJson,
   orderCandidates,
@@ -43,6 +45,7 @@ type Config = {
   agentDir: string;
   reportFile: string;
   maxGuides: number;
+  maxRoutes: number;
   timeoutMin: number;
   model: string | undefined;
   codexHome: string;
@@ -82,6 +85,7 @@ function loadConfig(): Config {
     throw new ConfigError(e instanceof Error ? e.message : String(e));
   }
   const maxGuides = intEnv("MAX_GUIDES", 3, 1, 10);
+  const maxRoutes = intEnv("MAX_ROUTES", 1, 0, 3);
   const timeoutMin = intEnv("CODEX_TIMEOUT_MIN", 30, 1, 180);
   const model = process.env.CODEX_MODEL || undefined;
   if (model !== undefined && !/^[A-Za-z0-9._:-]{1,64}$/.test(model)) {
@@ -117,6 +121,7 @@ function loadConfig(): Config {
     agentDir: path.join(workDir, "agent"),
     reportFile: path.join(workDir, "agent-report.md"),
     maxGuides,
+    maxRoutes,
     timeoutMin,
     model,
     codexHome,
@@ -128,7 +133,7 @@ async function prepareAgentDir(cfg: Config): Promise<void> {
   const prev = `${cfg.agentDir}.prev`;
   await rm(prev, { recursive: true, force: true });
   if (existsSync(cfg.agentDir)) await rename(cfg.agentDir, prev);
-  for (const sub of ["", "places", "refs", "guides", "tmp"]) {
+  for (const sub of ["", "places", "refs", "guides", "tmp", "catalog", "routes"]) {
     await mkdir(path.join(cfg.agentDir, sub), { recursive: true });
   }
   const refs = path.join(cfg.agentDir, "refs");
@@ -138,9 +143,21 @@ async function prepareAgentDir(cfg: Config): Promise<void> {
     path.join(refs, "guide-content.ts"),
   );
   copyFileSync(path.join(cfg.repo, "src/lib/content/common.ts"), path.join(refs, "common.ts"));
+  copyFileSync(
+    path.join(cfg.repo, "src/lib/content/place-content.ts"),
+    path.join(refs, "place-content.ts"),
+  );
+  copyFileSync(
+    path.join(cfg.repo, "src/lib/content/route-content.ts"),
+    path.join(refs, "route-content.ts"),
+  );
 }
 
-async function launchCodex(cfg: Config, promptText: string): Promise<RunResult> {
+async function launchCodex(
+  cfg: Config,
+  promptText: string,
+  timeoutMin: number = cfg.timeoutMin,
+): Promise<RunResult> {
   await mkdir(cfg.codexHome, { recursive: true, mode: 0o700 });
   const configFile = path.join(cfg.codexHome, "config.toml");
   await writeFile(
@@ -152,7 +169,7 @@ async function launchCodex(cfg: Config, promptText: string): Promise<RunResult> 
   const promptFile = path.join(cfg.workDir, "agent-prompt.md");
   await writeFile(promptFile, promptText);
   await rm(cfg.reportFile, { force: true });
-  console.log(`codex: ${cfg.codex.real} (timeout ${cfg.timeoutMin} min)`);
+  console.log(`codex: ${cfg.codex.real} (timeout ${timeoutMin} min)`);
   const res = await runWithTimeout(
     cfg.codex.real,
     codexArgs({ agentDir: cfg.agentDir, reportFile: cfg.reportFile, model: cfg.model }),
@@ -160,7 +177,7 @@ async function launchCodex(cfg: Config, promptText: string): Promise<RunResult> 
       env: codexEnv({ home: os.homedir(), codexHome: cfg.codexHome }),
       cwd: cfg.agentDir,
       stdinFile: promptFile,
-      timeoutMs: cfg.timeoutMin * 60_000,
+      timeoutMs: timeoutMin * 60_000,
     },
   );
   if (existsSync(cfg.reportFile)) {
@@ -179,6 +196,9 @@ function today(): string {
 
 type Line = { unit: AgentUnit; outcome: "aplicada" | "fallida" | "omitida"; detail: string };
 
+const label = (u: AgentUnit): string =>
+  u.kind === "route" ? `ruta (${u.brief.area.name})` : u.placeSlug;
+
 async function run(cfg: Config): Promise<number> {
   let problems = 0;
   const queueCall = worker(cfg.repo, ["queue", "--backfill"]);
@@ -186,19 +206,61 @@ async function run(cfg: Config): Promise<number> {
     console.error(`error: queue falló (código ${queueCall.code}): ${tailText(queueCall)}`);
     return 1;
   }
-  const candidates = orderCandidates(parseQueueOutput(JSON.parse(queueCall.stdout)));
+  const candidates = orderCandidates(parseQueueOutput(JSON.parse(queueCall.stdout)), {
+    maxRoutes: cfg.maxRoutes,
+  });
 
   await prepareAgentDir(cfg);
   const units: AgentUnit[] = [];
   const lines: Line[] = [];
   for (const c of candidates) {
     if (units.length >= cfg.maxGuides) break;
+    const unitId = `u${units.length + 1}`;
     if (c.requestId !== null) {
       const claim = worker(cfg.repo, ["claim", c.requestId, "--commit"], { echo: true });
       if (claim.code !== 0) {
-        console.log(`se omite ${c.placeSlug} (claim falló)`);
+        console.log(`se omite ${c.placeSlug ?? "una ruta"} (claim falló)`);
         continue;
       }
+    }
+    if (c.kind === "route") {
+      const bbox = routeSearchBbox(c.brief);
+      const cat = worker(cfg.repo, ["catalog", "--bbox", bbox.join(","), "--limit", "200"]);
+      let catalogJson: Record<string, unknown> | null = null;
+      if (cat.code === 0) {
+        try {
+          catalogJson = JSON.parse(cat.stdout) as Record<string, unknown>;
+        } catch {
+          catalogJson = null;
+        }
+      }
+      if (catalogJson === null) {
+        const why = `no se pudo leer el catálogo de la zona: ${cat.code === 0 ? "JSON inválido" : tailText(cat)}`;
+        const f = worker(
+          cfg.repo,
+          ["fail", c.requestId, "--reason", sanitizeReason(why), "--commit"],
+          { echo: true },
+        );
+        if (f.code !== 0) problems++;
+        console.log(`se omite la ruta (${c.brief.area.name}): ${why}`);
+        problems++;
+        continue;
+      }
+      await writeFile(
+        path.join(cfg.agentDir, "catalog", `${unitId}.json`),
+        JSON.stringify(
+          {
+            request: { note: c.note, brief: c.brief, startPlaceSlug: c.startPlaceSlug },
+            searchBbox: bbox,
+            ...catalogJson,
+          },
+          null,
+          2,
+        ),
+      );
+      await mkdir(path.join(cfg.agentDir, "routes", unitId, "places"), { recursive: true });
+      units.push({ ...c, unitId });
+      continue;
     }
     const show = worker(cfg.repo, ["show", c.placeSlug]);
     let placeJson: unknown = null;
@@ -227,7 +289,7 @@ async function run(cfg: Config): Promise<number> {
       path.join(cfg.agentDir, "places", `${c.placeSlug}.json`),
       JSON.stringify(placeJson, null, 2),
     );
-    units.push({ ...c, unitId: `u${units.length + 1}` });
+    units.push({ ...c, unitId });
   }
 
   if (units.length === 0) {
@@ -245,15 +307,18 @@ async function run(cfg: Config): Promise<number> {
     `\n\nParámetros de esta ejecución: fecha ${date}, unidades ${units.length}, MAX_GUIDES=${cfg.maxGuides}. Directorio de trabajo: el actual (cwd).\n`;
   let res: RunResult | null = null;
   let fallback = "el agente no produjo resultado";
+  const timeoutMin = units.some((u) => u.kind === "route")
+    ? Math.max(cfg.timeoutMin, 45)
+    : cfg.timeoutMin;
   try {
-    res = await launchCodex(cfg, prompt);
+    res = await launchCodex(cfg, prompt, timeoutMin);
   } catch (e) {
     fallback = `no se pudo lanzar el agente: ${e instanceof Error ? e.message : String(e)}`;
     console.error(`error: ${fallback}`);
     problems++;
   }
   if (res !== null) {
-    if (res.timedOut) fallback = `tiempo agotado del agente (${cfg.timeoutMin} min)`;
+    if (res.timedOut) fallback = `tiempo agotado del agente (${timeoutMin} min)`;
     else if (res.code !== 0) {
       fallback = `el agente terminó con error (código ${res.code ?? res.signal})`;
     }
@@ -291,7 +356,7 @@ async function run(cfg: Config): Promise<number> {
 
   console.log("== resumen ==");
   for (const l of lines) {
-    console.log(`${l.unit.unitId} | ${l.unit.kind} | ${l.unit.placeSlug} | ${l.outcome} | ${l.detail}`);
+    console.log(`${l.unit.unitId} | ${l.unit.kind} | ${label(l.unit)} | ${l.outcome} | ${l.detail}`);
   }
   return problems > 0 ? 1 : 0;
 }
@@ -308,7 +373,39 @@ async function applyPlan(
   // Un `failed` decidido por el agente no es un problema; un resultado ausente o inválido sí.
   if (plan.action === "fail" && !agentFailed) problems++;
 
-  if (plan.action === "apply") {
+  if (plan.action === "apply-route" && unit.kind === "route") {
+    const chk = await checkRouteDir(cfg.agentDir, unit.unitId, plan.routeSlug);
+    if (!chk.ok) {
+      failReason = chk.error;
+      problems++;
+    } else {
+      const applied = worker(
+        cfg.repo,
+        ["apply-route", chk.dir, "--request", unit.requestId, "--commit"],
+        { echo: true },
+      );
+      if (applied.code !== 0) {
+        failReason = `apply-route falló: ${tailText(applied)}`;
+        problems++;
+      } else {
+        let audioFails = 0;
+        for (const slug of chk.newPlaceSlugs) {
+          const audio = worker(cfg.repo, ["audio", slug, "--commit"], { echo: true });
+          if (audio.code !== 0) audioFails++;
+        }
+        if (audioFails > 0) problems++;
+        const extra = chk.newPlaceSlugs.length > 0 ? ` (+${chk.newPlaceSlugs.length} lugares)` : "";
+        const audioNote =
+          audioFails > 0 ? `; audio falló en ${audioFails}, audio --missing lo reintentará` : "";
+        return {
+          line: { unit, outcome: "aplicada", detail: `ruta ${plan.routeSlug}${extra}${audioNote}` },
+          problems,
+        };
+      }
+    }
+  }
+
+  if (plan.action === "apply" && unit.kind !== "route") {
     const paths: string[] = [];
     for (const name of plan.names) {
       const r = await resolveGuideFile(guidesDir, name);
@@ -355,7 +452,7 @@ async function applyPlan(
 
   const reason = sanitizeReason(failReason ?? "sin motivo");
   if (unit.requestId === null) {
-    console.log(`backfill omitido (${unit.placeSlug}): ${reason}`);
+    console.log(`backfill omitido (${label(unit)}): ${reason}`);
     return { line: { unit, outcome: "omitida", detail: reason }, problems };
   }
   const f = worker(cfg.repo, ["fail", unit.requestId, "--reason", reason, "--commit"], {

@@ -1,9 +1,9 @@
 import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { formatContentErrors } from "../../../src/lib/content/common.ts";
+import { formatContentErrors, slugSchema } from "../../../src/lib/content/common.ts";
 import { parseGuideContent } from "../../../src/lib/content/guide-content.ts";
-import type { AgentUnit } from "./units.ts";
+import type { AgentUnit, PlaceAgentUnit } from "./units.ts";
 
 export const GUIDE_FILE_REGEX = /^[a-z0-9]+(-[a-z0-9]+)*\.json$/;
 const MAX_RESULTS_BYTES = 1024 * 1024;
@@ -15,15 +15,23 @@ const readySchema = z.strictObject({
   status: z.literal("ready"),
   files: z.array(z.string().max(90).regex(GUIDE_FILE_REGEX)).min(1).max(20),
 });
+const readyRouteSchema = z.strictObject({
+  unitId: unitIdSchema,
+  status: z.literal("ready"),
+  route: slugSchema,
+});
 const failedSchema = z.strictObject({
   unitId: unitIdSchema,
   status: z.literal("failed"),
   reason: z.string().min(1).max(2000),
 });
 export const resultsFileSchema = z.strictObject({
-  results: z.array(z.discriminatedUnion("status", [readySchema, failedSchema])).max(50),
+  results: z.array(z.union([readySchema, readyRouteSchema, failedSchema])).max(50),
 });
-export type AgentResult = z.infer<typeof readySchema> | z.infer<typeof failedSchema>;
+export type AgentResult =
+  | z.infer<typeof readySchema>
+  | z.infer<typeof readyRouteSchema>
+  | z.infer<typeof failedSchema>;
 
 type Check<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -106,6 +114,13 @@ export async function resolveGuideFile(
 
 /** JSON.parse + parseGuideContent de cada archivo y chequeo de lugar y tipo. */
 export async function checkGuideFiles(unit: AgentUnit, paths: string[]): Promise<Check> {
+  if (unit.kind === "route") {
+    return { ok: false, error: "una unidad route no usa archivos de guía" };
+  }
+  return checkPlaceGuideFiles(unit, paths);
+}
+
+async function checkPlaceGuideFiles(unit: PlaceAgentUnit, paths: string[]): Promise<Check> {
   if (unit.kind !== "stops" && paths.length !== 1) {
     return { ok: false, error: "se esperaba exactamente 1 guía general" };
   }
@@ -135,6 +150,7 @@ export async function checkGuideFiles(unit: AgentUnit, paths: string[]): Promise
 
 export type UnitPlan =
   | { unit: AgentUnit; action: "apply"; names: string[] }
+  | { unit: AgentUnit; action: "apply-route"; routeSlug: string }
   | { unit: AgentUnit; action: "fail"; reason: string };
 
 /** Pura: decide qué hacer con cada unidad a partir de results.json (o su ausencia). */
@@ -155,8 +171,9 @@ export function planOutcomes(
   }
   const fileCount = new Map<string, number>();
   for (const [, rs] of byUnit) {
-    if (rs.length === 1 && rs[0].status === "ready") {
-      for (const f of new Set(rs[0].files)) fileCount.set(f, (fileCount.get(f) ?? 0) + 1);
+    const only = rs.length === 1 ? rs[0] : null;
+    if (only && only.status === "ready" && "files" in only) {
+      for (const f of new Set(only.files)) fileCount.set(f, (fileCount.get(f) ?? 0) + 1);
     }
   }
   const plans = units.map((unit): UnitPlan => {
@@ -168,6 +185,17 @@ export function planOutcomes(
     const r = rs[0];
     if (r.status === "failed") {
       return { unit, action: "fail", reason: sanitizeReason(r.reason) };
+    }
+    if (unit.kind === "route") {
+      if ("route" in r) return { unit, action: "apply-route", routeSlug: r.route };
+      return {
+        unit,
+        action: "fail",
+        reason: "resultado incompatible: una unidad route devuelve `route`, no `files`",
+      };
+    }
+    if ("route" in r) {
+      return { unit, action: "fail", reason: "resultado incompatible con el tipo de unidad" };
     }
     if (r.files.some((f) => (fileCount.get(f) ?? 0) > 1)) {
       return { unit, action: "fail", reason: "archivo repetido entre unidades" };

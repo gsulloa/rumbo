@@ -1,6 +1,7 @@
 import type { ApplyStep } from "./apply.ts";
 import type { AudioOutcome, AudioPlanEntry } from "./audio-run.ts";
 import { estimateSeconds } from "./audio-needs.ts";
+import type { RoutePlan } from "./route-apply.ts";
 
 function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
@@ -30,6 +31,27 @@ export function renderApplyPlan(steps: ApplyStep[]): string {
   for (const s of steps) by.set(s.action, (by.get(s.action) ?? 0) + 1);
   const totals = [...by].map(([a, n]) => `${n} ${a}`).join(" · ");
   return [...table(rows), "", `Guías: ${totals || "—"}`].join("\n");
+}
+
+export function renderRoutePlan(plan: RoutePlan): string {
+  const rows: string[][] = [["#", "parada", "estado"]];
+  plan.stops.forEach((s, i) => {
+    rows.push([
+      String(i + 1),
+      s.slug,
+      s.isNew ? "nuevo" : s.hasGuide ? "catálogo" : "catálogo sin guía",
+    ]);
+  });
+  const lines = [...table(rows), ""];
+  if (plan.ok) {
+    lines.push(
+      `Ruta: ${plan.route.slug} · ${plan.stops.length} paradas · ${plan.newPlaces.length} lugares nuevos`,
+    );
+  } else {
+    lines.push(`Ruta con errores · ${plan.stops.length} paradas resueltas`, "Errores:");
+    for (const e of plan.errors) lines.push(`  - ${e}`);
+  }
+  return lines.join("\n");
 }
 
 export function renderAudioPlan(entries: AudioPlanEntry[]): string {
