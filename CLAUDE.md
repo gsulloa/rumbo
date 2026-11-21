@@ -154,7 +154,10 @@ Una rama por issue (`feat/<issue>-<slug>`) desde `main`; nunca commitear en `mai
 - **Sin SQL crudo con interpolación**: Drizzle o `sql` con parámetros.
 - Secretos solo en variables de entorno; nada sensible en código ni en el cliente.
 - La ubicación del usuario se usa solo en el cliente mientras sigue una ruta; no se guarda
-  un rastro continuo en la DB salvo que una issue lo pida explícitamente.
+  un rastro continuo en la DB salvo que una issue lo pida explícitamente. La coordenada del
+  usuario nunca se envía ni se guarda; el bbox del viewport (p. ej. ~1 km alrededor del usuario
+  tras centrar el mapa) sí se usa para consultar POIs (Overpass, Wikipedia, `matchOsmPlaces`) y
+  no se persiste.
 
 ## Límites de capa gratuita
 

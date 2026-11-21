@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,11 @@ import {
   type BasemapPoiSnapshot,
   type Bbox,
   type FitTo,
+  type LatLng,
   type MapLayer,
   type MapView,
 } from "@/lib/map-types";
-import { MAP_FALLBACK_VIEW, userStartView } from "@/lib/map-start";
+import { MAP_FALLBACK_VIEW, START_GATE_MAX_MS, userStartView } from "@/lib/map-start";
 import { DestinationSearch } from "./destination-search";
 import { EXPLORER_FRAME_CLASS } from "./explorer-frame";
 import { useGuidesLayer } from "./guides-layer";
@@ -25,6 +26,10 @@ import { useTripDraft } from "./use-trip-draft";
 
 type LayerKey = "guides" | "osm";
 
+function bboxContains(b: Bbox, p: LatLng): boolean {
+  return p.lng >= b[0] && p.lat >= b[1] && p.lng <= b[2] && p.lat <= b[3];
+}
+
 export function Explorer() {
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -34,13 +39,10 @@ export function Explorer() {
   const [selection, setSelection] = useState<{ layerId: LayerKey; id: string } | null>(null);
   const [fit, setFit] = useState<{ fitTo?: FitTo; key: number }>({ key: 0 });
   const [interacted, setInteracted] = useState(false);
-  const [jumpPending, setJumpPending] = useState(false);
+  const [jumpTarget, setJumpTarget] = useState<LatLng | null>(null);
   const { setDestination } = useTripDraft();
   const markInteracted = useCallback(() => setInteracted(true), []);
-  const onBasemapPois = useCallback((s: BasemapPoiSnapshot) => {
-    setBasemapPois(s);
-    setJumpPending(false);
-  }, []);
+  const onBasemapPois = useCallback((s: BasemapPoiSnapshot) => setBasemapPois(s), []);
 
   const onSelectGuides = useCallback(
     (id: string | null) => setSelection(id ? { layerId: "guides", id } : null),
@@ -63,9 +65,17 @@ export function Explorer() {
     if (interacted) return;
     const v = userStartView(pos);
     if (!v) return;
-    setJumpPending(true);
+    setJumpTarget(v.center);
     setFit((f) => ({ fitTo: v, key: f.key + 1 }));
   });
+  // El salto se considera aplicado cuando el snapshot del mapa base ya cubre el destino.
+  const jumpPending =
+    jumpTarget !== null && !(basemapPois !== null && bboxContains(basemapPois.bbox, jumpTarget));
+  useEffect(() => {
+    if (jumpTarget === null) return;
+    const t = setTimeout(() => setJumpTarget(null), START_GATE_MAX_MS);
+    return () => clearTimeout(t);
+  }, [jumpTarget]);
   const holdLayers = !interacted && (gated || jumpPending);
   const layerView = holdLayers ? null : view;
   const layerBasemapPois = holdLayers ? null : basemapPois;

@@ -22,12 +22,17 @@ export function useStartLocation(onPosition: (pos: LatLng) => void): { gated: bo
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(() => setExpired(true), START_GATE_MAX_MS);
-    const query: Promise<string> = navigator.permissions
-      ? navigator.permissions.query({ name: "geolocation" as PermissionName }).then(
-          (s) => s.state,
-          () => "prompt",
-        )
-      : Promise.resolve("prompt");
+    let query: Promise<string>;
+    try {
+      query = navigator.permissions
+        ? navigator.permissions.query({ name: "geolocation" as PermissionName }).then(
+            (s) => s.state,
+            () => "prompt",
+          )
+        : Promise.resolve("prompt");
+    } catch {
+      query = Promise.resolve("prompt");
+    }
     void query.then((state) => {
       if (cancelled) return;
       const p: StartPermission =

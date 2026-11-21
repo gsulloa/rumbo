@@ -233,7 +233,7 @@ export function RumboMap({
   const userInteracted = useEffectEvent(() => {
     onUserInteract?.();
   });
-  const wantsBasemapPois =useEffectEvent(() => onBasemapPois !== undefined);
+  const wantsBasemapPois = useEffectEvent(() => onBasemapPois !== undefined);
   const markerClicked = useEffectEvent((circleLayerId: string, markerId: string) => {
     const layerId = circleToLayerIdRef.current.get(circleLayerId);
     if (layerId !== undefined) onMarkerClick?.(layerId, markerId);
