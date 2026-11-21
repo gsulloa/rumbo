@@ -538,9 +538,9 @@ export async function listCatalogInBbox(
       ...placeColumns,
       summary: places.summary,
       estimatedVisitMinutes: places.estimatedVisitMinutes,
-      hasGuide: sql<boolean>`exists (select 1 from ${guides} g where g.place_id = ${places.id} and g.stop_position is null)`,
-      hasAudio: sql<boolean>`exists (select 1 from ${guides} g join ${guideAudios} ga on ga.guide_id = g.id where g.place_id = ${places.id} and g.stop_position is null and ga.variant = 'long' and ga.content_version >= g.content_version)`,
-      stops: sql<number>`(select count(*)::int from ${guides} g where g.place_id = ${places.id} and g.stop_position is not null)`,
+      hasGuide: sql<boolean>`exists (select 1 from ${guides} g where g.place_id = ${places}.id and g.stop_position is null)`,
+      hasAudio: sql<boolean>`exists (select 1 from ${guides} g join ${guideAudios} ga on ga.guide_id = g.id where g.place_id = ${places}.id and g.stop_position is null and ga.variant = 'long' and ga.content_version >= g.content_version)`,
+      stops: sql<number>`(select count(*)::int from ${guides} g where g.place_id = ${places}.id and g.stop_position is not null)`,
     })
     .from(places)
     .where(and(between(places.lat, s, n), between(places.lng, w, e)))
