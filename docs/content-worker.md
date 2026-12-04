@@ -1,7 +1,7 @@
-# Worker de contenido (#68)
+# Worker de contenido
 
 `pnpm content-worker` es un CLI **local** que trabaja directamente contra la base de datos. Lee las
-solicitudes de contenido de la app (#67) y los huecos (lugares sin guía, guías sin audio al día),
+solicitudes de contenido de la app y los huecos (lugares sin guía, guías sin audio al día),
 aplica guías que escribe un agente local (Codex CLI, `scripts/content-agent/`) y genera los audios con Kokoro, los sube a Vercel
 Blob y los registra.
 
@@ -73,7 +73,7 @@ sea distinta: solo cambia el hash, no el contenido.
 }
 ```
 
-Las solicitudes `route` (#84) salen en `queue` con `kind: "route"`, `place: null` (o el lugar de
+Las solicitudes `route` salen en `queue` con `kind: "route"`, `place: null` (o el lugar de
 partida) y `brief` (`area`, `durationMinutes`, `mode`, `theme`); `guide` es `null`. No salen en `show`
 (no son del lugar). Las resuelve el agente con `catalog` + `apply-route` (ver abajo);
 `apply-guide --request` las rechaza.
@@ -93,7 +93,7 @@ directorio dentro del repo y a leer guías desde archivos del repo (código 2).
 
 Una guía tiene el audio al día cuando existe `guide_audios` de esa variante con
 `content_version >= guides.content_version`. La variante `long` siempre se exige; la `short` solo
-si la guía es general y tiene `script.short`. Es el mismo criterio que usa la ficha (#67).
+si la guía es general y tiene `script.short`. Es el mismo criterio que usa la ficha.
 
 Cambiar `script.long` o `script.short` exige subir `contentVersion`; `apply-guide` rechaza el
 cambio si no. Así el audio viejo queda desactualizado de forma detectable. Al registrar un audio

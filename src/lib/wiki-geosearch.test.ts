@@ -194,7 +194,7 @@ test("buildGeosearchUrl pide description y langlinkscount", () => {
 const loadFixture = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 
-test("Valencia (fixture real): top 30 sin ruido y con los monumentos clave", () => {
+test("Valencia (fixture sintético): top 30 sin ruido y con los monumentos clave", () => {
   const vlc = loadFixture("wiki-geosearch-valencia.json");
   const parsed = parseWikiGeosearch(vlc).map((p) => p.title);
   const top = selectWikiHighlights(parseWikiGeosearch(vlc), [-0.5, 39.38, -0.25, 39.57]).map(
@@ -230,7 +230,7 @@ test("Valencia (fixture real): top 30 sin ruido y con los monumentos clave", () 
   }
 });
 
-test("Toledo (fixture real): top 30 sin ruido", () => {
+test("Toledo (fixture sintético): top 30 sin ruido", () => {
   const tol = loadFixture("wiki-geosearch-toledo.json");
   const top = selectWikiHighlights(parseWikiGeosearch(tol), [-4.2, 39.75, -3.9, 39.95]).map(
     (p) => p.title,

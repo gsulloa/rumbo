@@ -38,6 +38,13 @@ solicitud.
   `failed` solo por razones de contenido (fuentes insuficientes, petición ambigua), **nunca por
   problemas de herramientas**; si algo técnico falló, descríbelo en el reporte final.
 
+## Fuentes y redacción
+
+Redacta guías originales basadas en hechos contrastados. No copies ni adaptes pasajes
+expresivos de las fuentes. Si no puedes producir contenido original con fuentes
+suficientes, declara la unidad fallida. Registra fuentes y licencias; citar una URL
+no autoriza reproducir su texto. No reutilices antiguas guías retiradas.
+
 ## 2. Flujo
 
 1. Lee `queue.json`: `units[]` con `unitId`, `kind` (`guide` | `stops` | `backfill` | `route`),

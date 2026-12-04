@@ -31,7 +31,7 @@ Desde la raíz del repo:
 ```bash
 pnpm tts:kokoro --dir /ruta/externa                            # todas las guías, long y short
 pnpm tts:kokoro --dir /ruta/externa --only <lugar> --force     # un lugar, regenerando
-pnpm tts:kokoro --dir /ruta/externa --only <lugar>             # la guía general y sus puntos internos (#53)
+pnpm tts:kokoro --dir /ruta/externa --only <lugar>             # la guía general y sus puntos internos
 pnpm tts:kokoro --dir /ruta/externa --voice em_alex --variant short --only <lugar> --out-dir /tmp/rumbo-tts-samples/em_alex
 ```
 

@@ -43,3 +43,6 @@ next-env.d.ts
 
 # contenido de guías: vive solo en la DB y en Vercel Blob (ver docs/content-worker.md)
 /content/
+
+# Private local development plans are not publication inputs.
+/.claude/

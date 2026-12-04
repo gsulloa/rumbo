@@ -75,7 +75,7 @@ Las migraciones están en `drizzle/` (10 tablas de dominio + trigger de anidamie
 
 Aplica la migración en producción **antes** de mergear RB-3, RB-6, RB-8, RB-12 o RB-13.
 
-### 0002_owner_checks (#41)
+### 0002_owner_checks
 
 1. Es compatible hacia atrás con el código: se puede aplicar antes o después del merge.
 2. Comprobación previa opcional, solo lectura (tiene que dar 0; de todos modos la migración aborta sola si encuentra violaciones):
@@ -94,14 +94,14 @@ Aplica la migración en producción **antes** de mergear RB-3, RB-6, RB-8, RB-12
 4. Verificación: `psql "$DATABASE_URL_UNPOOLED" -c "select tgname from pg_trigger where not tgisinternal order by 1"` tiene que listar `guides_owner`, `route_items_nesting`, `route_items_owner`, `trip_items_owner` y `visits_owner`. Luego `scripts/db/verify-schema.sql` (hace ROLLBACK; con un solo usuario los casos 9 y 11 dan SKIP).
 5. Rollback manual si hiciera falta: `DROP TRIGGER … ; DROP FUNCTION …` de los 4 triggers nuevos y volver a crear `route_items_check_nesting` con el cuerpo de `0001`.
 
-### 0007_global_catalog (#80)
+### 0007_global_catalog
 
 **No es compatible hacia atrás:** el código anterior filtra por `places.user_id`, que desaparece. Se aplica la migración e **inmediatamente** se mergea la PR (ventana de 1-3 min mientras Vercel despliega). Lo ejecuta el dueño o el orquestador tras `VERDICT: WORKS` y `pnpm check` verde. **Nunca el coder.**
 
 La migración aborta sola, sin cambiar nada (prechecks), si encuentra slugs de lugares, guías o rutas importadas repetidos entre usuarios, elementos OSM o QID de Wikidata guardados por más de un usuario, rutas propias (sin slug) e importadas (con slug) anidadas entre sí, o solicitudes abiertas duplicadas entre usuarios. Con un solo usuario (producción hoy) no debería abortar.
 
 0. **Preparación.**
-   - PR #80 lista (no draft) y sin mergear.
+   - PR correspondiente lista (no draft) y sin mergear.
    - Pausa el agente diario para que no corra con el código viejo durante la ventana: `launchctl bootout gui/$(id -u)/com.rumbo.content-agent` (si está instalado).
 1. **Copia de seguridad.** Neon Console → proyecto `rumbo` → Branches → *Create branch* desde la rama de producción, con nombre `pre-0007-global-catalog`. Es el punto de rollback instantáneo.
 2. **Ensayo opcional con datos reales** (recomendado), sin escribir en Neon:
@@ -180,7 +180,7 @@ La migración aborta sola, sin cambiar nada (prechecks), si encuentra slugs de l
 
 **Verificación local de la migración (solo Docker, nunca Neon):** `scripts/db/global-catalog-seed.sql` crea datos representativos sobre el esquema `0006` (aplica `drizzle/0000`–`0006` con `psql -1`, luego el seed, luego `drizzle/0007_global_catalog.sql` y `scripts/db/global-catalog-check.sql`, que debe imprimir solo `PASS`). `scripts/db/verify-schema.sql` valida el esquema final (sin `FAIL` ni `SKIP` con `u1 ≠ u2`).
 
-### 0008_app_role (#82)
+### 0008_app_role
 
 Crea el rol `rumbo_app` (sin login, sin contraseña) con privilegios mínimos y activa RLS en `routes`/`route_items`. Es **compatible hacia atrás**: no cambia nada para el rol dueño y la app sigue igual hasta que exista `DATABASE_URL_APP`. Lo ejecuta el dueño u orquestador; el coder nunca toca Neon ni Vercel.
 
@@ -235,7 +235,7 @@ Sin acceso a los schemas `drizzle` ni `neon_auth`. Toda tabla nueva que la app e
    unset PW APP_URL
    ```
 
-5. **Redeploy** (merge de la PR #82 o *Redeploy* de `main`): el deploy toma la variable.
+5. **Redeploy** (merge de la PR correspondiente o *Redeploy* de `main`): el deploy toma la variable.
 6. **Smoke test:** guardar un POI desde «Explorar todo»; crear, editar y borrar una ruta propia; crear un viaje con una ruta curada; marcar una visita; solicitar y cancelar contenido; quitar y guardar un lugar. Vercel → Logs filtrando por `permission denied` y `42501`: no debe haber ninguno.
 7. **Rollback de la app:** `vercel env rm DATABASE_URL_APP production` y *Redeploy*: la app vuelve al rol dueño. Opcional: `ALTER ROLE rumbo_app NOLOGIN;` para cerrar el acceso. El rol y las políticas pueden quedarse: no afectan al dueño.
 8. **Rotar la contraseña:** repite 2-5.
@@ -261,7 +261,7 @@ La fila de `drizzle.__drizzle_migrations` de `0008` se deja: borrarla solo harí
 
 **Verificación local (solo Docker):** con `scripts/db/local-neon-auth-stub.sql`, `pnpm db:migrate` y luego `scripts/db/verify-app-role.sql` (todo `PASS`). Para probar el login real: `ALTER ROLE rumbo_app WITH LOGIN PASSWORD 'app-local'`.
 
-### 0009_route_requests (#84)
+### 0009_route_requests
 
 La migración es **aditiva y compatible hacia atrás**: el código anterior no lee las columnas nuevas y no hay solicitudes `route` hasta desplegar la UI. No necesita GRANTs nuevos (`0008` concede `INSERT, DELETE` en `content_requests` a nivel de tabla). Lo ejecuta el orquestador o el dueño tras `VERDICT: WORKS`; el coder no toca Neon.
 

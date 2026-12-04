@@ -54,7 +54,7 @@ Archivos: `src/server/neon-auth.ts` (instancia perezosa), `src/server/auth.ts` (
 - **Datos personales** = `user_places`, `routes` con `user_id`, `trips`, `trip_items`, `visits`, `content_requests`. `userId` solo sale de `requireUser()` (nunca del cliente); toda query sobre datos personales filtra por `user_id`; updates y deletes llevan la propiedad en el `WHERE`. Las rutas que referencia un viaje deben ser propias o curadas; las que se anidan, propias; cualquier lugar del catálogo es referenciable.
 - Las solicitudes de otros usuarios solo se muestran como estado (`mine: false`), sin identidad.
 - **Revisión rápida:** `grep -n "user_id\|userId" src/server/*.ts` y comprobar que las funciones de catálogo no escriban.
-- **Rol restringido (#82):** la app se conecta con `rumbo_app` (`DATABASE_URL_APP`; sin ella usa `DATABASE_URL`, el rol dueño). Privilegios: `SELECT` en todo; `INSERT` en `places` (solo POIs); `INSERT`/`DELETE` en `user_places` y `content_requests`; sin escritura en `guides`/`guide_audios`; escritura completa en `routes`, `route_items`, `trips`, `trip_items` y `visits`. La DB rechaza (`42501`) cualquier escritura de catálogo, venga de donde venga. El worker, el importador y las migraciones siguen con el rol dueño. Matriz y despliegue en `docs/deploy.md` (`0008_app_role`).
+- **Rol restringido:** la app se conecta con `rumbo_app` (`DATABASE_URL_APP`; sin ella usa `DATABASE_URL`, el rol dueño). Privilegios: `SELECT` en todo; `INSERT` en `places` (solo POIs); `INSERT`/`DELETE` en `user_places` y `content_requests`; sin escritura en `guides`/`guide_audios`; escritura completa en `routes`, `route_items`, `trips`, `trip_items` y `visits`. La DB rechaza (`42501`) cualquier escritura de catálogo, venga de donde venga. El worker, el importador y las migraciones siguen con el rol dueño. Matriz y despliegue en `docs/deploy.md` (`0008_app_role`).
 - **RLS solo en `routes`/`route_items`**, con políticas `TO rumbo_app`, para separar las rutas curadas (`user_id` nulo, solo lectura) de las propias. No hay RLS por usuario: el driver `neon-http` no tiene transacciones interactivas para fijar `app.user_id` por request, y la alternativa de Neon (RLS con JWT) obliga a reescribir la capa de datos. El aislamiento entre usuarios sigue en `src/server/*` + `requireUser()` + ownership en SQL. El dueño se salta RLS (sin `FORCE`).
 - **Rollback:** borrar `DATABASE_URL_APP` en Vercel y redeploy.
 
@@ -66,7 +66,7 @@ Se mantiene `cacheComponents: true` (con `partialPrefetching`): el shell (layout
 - **Prohibido** `"use cache"` / `"use cache: remote"` en funciones que devuelvan datos de usuario o lean la sesión. React `cache()` (memo por request) sí está permitido.
 - **Prohibido** `export const dynamic`, `revalidate`, `fetchCache` y `runtime` en segmentos (incompatibles con `cacheComponents`).
 - Nada de `new Date()`/`Date.now()`/`Math.random()` en código prerenderizado; si hace falta, dentro de `<Suspense>` tras `await connection()`.
-- `notFound()` dentro de `<Suspense>` responde **HTTP 200** con la UI de not-found y `<meta name="robots" content="noindex">` (el streaming ya empezó). Se acepta: la verificación necesita `requireUser()`, que debe ir dentro de `<Suspense>`, y la app es privada, sin SEO (#40).
+- `notFound()` dentro de `<Suspense>` responde **HTTP 200** con la UI de not-found y `<meta name="robots" content="noindex">` (el streaming ya empezó). Se acepta: la verificación necesita `requireUser()`, que debe ir dentro de `<Suspense>`, y la app es privada, sin SEO.
 
 ## Cabeceras de seguridad
 
@@ -111,7 +111,7 @@ Vercel Blob, store público, subida offline (script o action admin) y reproducci
 
 ### Contenido generado (IA y TTS)
 
-Fuera del runtime. Pipeline offline → JSON validado con zod en la importación + audios en Blob. Sin claves de IA en Vercel. El texto lo escribe un agente local con Codex CLI (`scripts/content-agent/prompt.md`) en un sandbox sin credenciales, y lo aplica el worker (#68, #76).
+Fuera del runtime. Pipeline offline → JSON validado con zod en la importación + audios en Blob. Sin claves de IA en Vercel. El texto lo escribe un agente local con Codex CLI (`scripts/content-agent/prompt.md`) en un sandbox sin credenciales, y lo aplica el worker.
 
 ## Planificador
 
@@ -144,7 +144,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 - **`maplibre-gl` 5.x**, no la 6.x: la 6.x es ESM y resuelve el worker en runtime con `new URL(..., import.meta.url)`, que Turbopack no publica en `/_next/static`. La 5.x trae el worker embebido. Migrar a 6.x exigiría copiar el worker a `public/`, usar `setWorkerUrl` y excluirlo del matcher de `src/proxy.ts`.
 - **`LazyRumboMap`** (`src/components/map/lazy-rumbo-map.tsx`) es el único punto de entrada: carga `rumbo-map.tsx` con `next/dynamic` (`ssr: false`), así que el bundle de MapLibre solo se descarga en páginas con mapa. Nada fuera de `src/components/map/` importa `maplibre-gl`.
 - **Atribución:** `AttributionControl` sin compactar, abajo a la derecha, con «© OpenStreetMap contributors (ODbL)» más la del TileJSON de OpenFreeMap (OpenMapTiles). Siempre visible.
-- **Contrato de capa** (`src/components/explore/types.ts`): hook `({view, active, selectedId, onSelect}) => {markers, sheet}`. Stubs con dueña: `guides-layer.tsx` (RB-6, #8), `osm-layer.tsx` (RB-12, #15) y `destination-search.tsx` (RB-14, #17).
+- **Contrato de capa** (`src/components/explore/types.ts`): hook `({view, active, selectedId, onSelect}) => {markers, sheet}`. Stubs con dueña: `guides-layer.tsx` (RB-6), `osm-layer.tsx` (RB-12) y `destination-search.tsx` (RB-14).
 - **`?modo=`** (`todo` | `guias`, por defecto `guias`) se escribe con `window.history.replaceState`: cambiar de modo no hace requests al servidor.
 - **Borrador de viaje** en `localStorage` (`rumbo:trip-draft:v1`, máx. 100 ítems, sin coordenadas). No es por usuario: RB-13 debe validar cada id contra `user_id` en el servidor y descartar los ajenos o inexistentes.
 - **`--mini-player-height`:** el explorador reserva `var(--mini-player-height, 0px)` en su borde inferior; el mini-player puede publicarla en `document.documentElement`.
@@ -250,7 +250,7 @@ no soporta el antimeridiano. Pensado para ≲ 50 ítems.
 | `trips` | `name`, `destination_name`, `destination_lat/lng`, `destination_bbox?`, `available_minutes`, `start_lat/lng?`, `walking_speed_kmh`, `planned_total_minutes?`, `current_place_id?` | — | Viaje planificado. |
 | `trip_items` | `trip_id`, `position`, `place_id` XOR `route_id` | `(trip_id, place_id)`, `(trip_id, route_id)`, `(trip_id, position)` diferido | Check `trip_items_one_target`. |
 | `visits` | `place_id`, `trip_id?`, `status` (`visited`/`skipped`), `visited_at`, `notes?` | — | Historial. |
-| `content_requests` | `kind` (`guide`/`stops`/`audio`/`route`), `place_id?` (obligatorio salvo en `route`, donde es el lugar de partida), `guide_id?` (obligatorio solo en `audio`), `route_brief?` (obligatorio solo en `route`: zona, duración, modo, temática), `route_id?` (ruta curada creada; `on delete set null`; el trigger exige `user_id IS NULL`), `note?` (≤ 500; en `route`, 10–500), `status` (`pending`/`in_progress`/`done`/`failed`), `error?`, `claimed_at?`, `completed_at?` | parciales abiertos (`pending`/`in_progress`): `(place_id, kind)` solo para `guide`/`stops` (global, de cualquier usuario) y `(guide_id)` para `audio` | Personal (`user_id` = quién la pidió). La app crea y cancela (solo `pending`); el worker de #68 reclama y cierra. |
+| `content_requests` | `kind` (`guide`/`stops`/`audio`/`route`), `place_id?` (obligatorio salvo en `route`, donde es el lugar de partida), `guide_id?` (obligatorio solo en `audio`), `route_brief?` (obligatorio solo en `route`: zona, duración, modo, temática), `route_id?` (ruta curada creada; `on delete set null`; el trigger exige `user_id IS NULL`), `note?` (≤ 500; en `route`, 10–500), `status` (`pending`/`in_progress`/`done`/`failed`), `error?`, `claimed_at?`, `completed_at?` | parciales abiertos (`pending`/`in_progress`): `(place_id, kind)` solo para `guide`/`stops` (global, de cualquier usuario) y `(guide_id)` para `audio` | Personal (`user_id` = quién la pidió). La app crea y cancela (solo `pending`); el worker de contenido reclama y cierra. |
 
 ### Por qué cada `on delete`
 - `user_id`: **cascade** (borrar la cuenta borra todo).
@@ -273,16 +273,16 @@ Un solo nivel. El trigger `route_items_nesting` rechaza con códigos propios: `R
 ### OSM
 `origin = 'osm'` exige `osm_id`; `osm_type` y `osm_id` van juntos. Un lugar `curated` puede conservar `osm_type`/`osm_id` (adopción de RB-3). Único parcial global `(osm_type, osm_id)`.
 
-### Wikipedia (#49)
+### Wikipedia
 `origin = 'wikipedia'` exige `wikidata_id` (QID, `^Q[1-9][0-9]*$`); dedupe global por `wikidata_id`. Solo se guardan nombre, coordenadas, QID y fuentes (Wikipedia CC BY-SA 4.0 / Wikidata CC0), sin texto de artículos; slug `<nombre>-wd-<qid>`. El botón «Agregar a la biblioteca» aparece tras «Ver de cerca» cuando el destacado no tiene pareja OSM. Los checks comparan `origin::text` porque `ADD VALUE` no se puede usar en la misma transacción que lo crea (`drizzle-kit migrate` aplica todo en una).
 
-**Destacados (#48/#50).** GeoSearch pide además `description` (Wikidata) y `langlinkscount` en la misma request, sin llamadas a Wikidata. El parseo excluye por el núcleo de la descripción (lista negra de tipos: bancos, organismos, eventos, universidades…) y por título solo cuando no hay descripción. El ranking usa `wikiScore = 0,5·ln(1+length) + 1,2·ln(1+idiomas) + 1,5 si hay término de patrimonio`, calibrado con Valencia y Toledo (`src/lib/fixtures/`). Siguen igual: 6 celdas por vista, debounce de 800 ms y caché de 24 h en memoria.
+**Destacados.** GeoSearch pide además `description` (Wikidata) y `langlinkscount` en la misma request, sin llamadas a Wikidata. El parseo excluye por el núcleo de la descripción (lista negra de tipos: bancos, organismos, eventos, universidades…) y por título solo cuando no hay descripción. El ranking usa `wikiScore = 0,5·ln(1+length) + 1,2·ln(1+idiomas) + 1,5 si hay término de patrimonio`, calibrado con Valencia y Toledo; los fixtures publicables actuales (`src/lib/fixtures/`) son sintéticos y comprueban reglas de selección, no respuestas reales. Siguen igual: 6 celdas por vista, debounce de 800 ms y caché de 24 h en memoria.
 
 ## Formato de contenido (RB-2)
 
 Los schemas zod puros de `src/lib/content/` validan el JSON de guía que escribe el agente
 (`content-worker apply-guide`) y las carpetas de `content-import --dir` (`validateContentSet` valida el
-conjunto completo). Desde #69 el repo no contiene contenido: la DB es la única fuente. Más detalle en
+conjunto completo). Actualmente el repo no contiene contenido: la DB es la única fuente. Más detalle en
 [content-format.md](./content-format.md), [content-worker.md](./content-worker.md) y [tts.md](./tts.md).
 
 ## Importación de contenido (RB-3)
@@ -306,7 +306,7 @@ en [content-import.md](./content-import.md).
 - La ficha `/lugares/[slug]` llama `notFound()` dentro de `<Suspense>`: se muestra la UI 404, pero por el streaming el código HTTP puede ser 200.
 - Las fotos usan `<img>` directo (solo URLs https), nunca `next/image`.
 
-### Puntos internos de un sitio (#53)
+### Puntos internos de un sitio
 
 Algunos sitios grandes tienen partes con guía propia (la Sala de Contratación de la Lonja, el Salón del Trono del Palacio Real). Se compararon tres modelos:
 
@@ -325,18 +325,18 @@ Algunos sitios grandes tienen partes con guía propia (la Sala de Contratación 
 - **Planificador y recorrido:** el sitio sigue siendo una sola parada; `estimated_visit_minutes` es la duración del sitio completo y el recorrido reproduce solo la guía general. Sin coordenadas, visitas ni «escuchado» por punto en este corte.
 - **Offline:** el manifiesto del viaje incluye la guía general y los puntos; `sw.js` y `offline-audio.ts` no cambian.
 
-### Solicitudes de contenido (#67)
+### Solicitudes de contenido
 
 - **Tipos y estados:** `guide` (escribir o ampliar la guía general), `stops` (puntos internos) y `audio` (audio de una guía concreta, general o punto). Estados `pending` → `in_progress` → `done` | `failed`; la app solo crea (`pending`) y cancela (borra las `pending`).
 - **Sin duplicados abiertos:** dos únicos parciales sobre `pending`/`in_progress` (globales: si otra persona ya pidió lo mismo, `createContentRequest` devuelve `duplicate: true`); una solicitud `done` o `failed` no bloquea otra. Una guía con `long` al día (`content_version >= guides.content_version`) no admite solicitud de audio.
 - **La ficha sigue con 1 consulta:** `getPlaceDetail` trae las solicitudes abiertas con `with: contentRequests` en la misma consulta relacional.
 - **`/solicitudes`:** una consulta por página, keyset `(created_at desc, id desc)` de 20 con `?cursor=<iso>_<uuid>`; un cursor inválido muestra la primera página.
 - **Sin polling:** el estado se ve al recargar o navegar.
-- **Rutas (#84):** `/rutas/solicitar` (o «Solicitar una ruta desde aquí» en la ficha y la hoja del mapa). Texto libre obligatorio + zona (buscador de destinos) + duración, modo y temática opcionales. Máximo 3 abiertas por usuario y sin dedup por texto. Al completarse, `/solicitudes` enlaza a la ruta curada. Las resuelve el agente (#85) con `catalog` + `apply-route`: el resultado es una ruta curada (`user_id` nulo, con slug) enlazada por `route_id`.
-- **La app nunca procesa solicitudes:** las toma un worker offline (#68).
+- **Rutas:** `/rutas/solicitar` (o «Solicitar una ruta desde aquí» en la ficha y la hoja del mapa). Texto libre obligatorio + zona (buscador de destinos) + duración, modo y temática opcionales. Máximo 3 abiertas por usuario y sin dedup por texto. Al completarse, `/solicitudes` enlaza a la ruta curada. Las resuelve el agente con `catalog` + `apply-route`: el resultado es una ruta curada (`user_id` nulo, con slug) enlazada por `route_id`.
+- **La app nunca procesa solicitudes:** las toma un worker offline.
 - Archivos: `src/lib/content-requests.ts`, `src/server/content-requests.ts`, `src/app/actions/content-requests.ts`, `src/components/{places/request-content-button,requests/cancel-request-button}.tsx`.
 
-### Worker de contenido (#68)
+### Worker de contenido
 
 - **CLI local** (`pnpm content-worker`, postgres.js, sin Vercel): reutiliza `scripts/content-import/core/*` y no pasa por funciones ni por `src/server/*`. Sin `--email`: trabaja sobre el catálogo común y la cola global de solicitudes (de todos los usuarios) con la credencial de admin; el usuario de una solicitud solo indica quién la pidió. `--email` da error de uso (código 2).
 - **Subcomandos:** `queue`, `show`, `stats`, `catalog` (JSON, solo lectura); `claim`, `done`, `fail`, `apply-guide`, `apply-route`, `audio` y `run` (dry-run salvo `--commit`). `apply-route` aplica una ruta solicitada (lugares nuevos, guías, ruta curada y cierre de la solicitud) todo o nada en una transacción.

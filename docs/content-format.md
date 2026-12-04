@@ -13,7 +13,7 @@ sin DB ni Node). El repo no contiene contenido: la DB es la única fuente.
   places/<slug>/guide.es.json     # audioguía en español (opcional)
   places/<slug>/audio-long.mp3    # opcional; no se commitea
   places/<slug>/audio-short.mp3   # opcional; no se commitea
-  places/<slug>/stops/<punto>/guide.es.json  # punto interno con guía propia (opcional, #53)
+  places/<slug>/stops/<punto>/guide.es.json  # punto interno con guía propia (opcional)
   places/<slug>/stops/<punto>/audio-long.mp3 # opcional; no se commitea
   routes/<slug>.json              # ruta
 ```
@@ -81,7 +81,7 @@ La ficha del lugar renderiza `body` como markdown en el servidor; el guion del r
 
 `audio` apunta a archivos de la carpeta de la guía (la del lugar o la del punto). URL, bytes, duración y sha256 los calcula RB-3.
 
-### Puntos internos (`stops/<punto>/guide.es.json`, #53)
+### Puntos internos (`stops/<punto>/guide.es.json`)
 
 Un sitio grande puede tener partes con guía propia (p. ej. la Sala de Contratación de la Lonja). Cada punto es una guía adicional del mismo lugar; el sitio sigue siendo una sola parada en rutas y viajes. Reglas:
 
@@ -126,7 +126,7 @@ ruta que no contiene rutas) y sin ciclos (incluida la autorreferencia).
 - `missing`: audio declarado sin archivo: aviso; el texto se importa igual.
 - Uso completo en [content-import.md](./content-import.md).
 
-## Ruta solicitada (carpeta del agente, #85)
+## Ruta solicitada (carpeta del agente)
 
 El agente de contenido resuelve las solicitudes `route` escribiendo, dentro de su sandbox
 (`agent/routes/<unitId>/`), una carpeta con el mismo formato que `content-import`, pero **cerrada**:

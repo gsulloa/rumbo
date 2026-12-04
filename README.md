@@ -1,6 +1,6 @@
 # Rumbo
 
-App web personal (mobile-first, PWA) para descubrir lugares, planificar rutas y recorrerlas escuchando audioguías pregeneradas. Login con Google; cada usuario ve solo sus datos. Objetivo de coste cero.
+App web personal (mobile-first, PWA) para descubrir lugares, planificar rutas y recorrerlas escuchando audioguías pregeneradas. Login con Google; catálogo compartido y biblioteca, viajes y visitas por usuario. Objetivo de coste cero.
 
 ## Stack
 
@@ -9,7 +9,7 @@ App web personal (mobile-first, PWA) para descubrir lugares, planificar rutas y 
 - Neon Postgres + Drizzle ORM (driver HTTP) y zod
 - Neon Auth (Google) con `@neon/auth`
 - Deploy en Vercel Hobby
-- Planificado: MapLibre GL JS + OpenFreeMap (mapas) y Vercel Blob (audio)
+- MapLibre GL JS + OpenFreeMap (mapas) y Vercel Blob (audio)
 
 Más detalle y límites de la capa gratuita en [`docs/architecture.md`](docs/architecture.md).
 
@@ -22,7 +22,7 @@ cp .env.example .env.local   # o bien: vercel env pull .env.local
 pnpm dev                     # http://localhost:3000
 ```
 
-Con el proyecto enlazado a Vercel, `vercel env pull .env.local` trae `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `NEON_AUTH_BASE_URL` y `NEON_AUTH_COOKIE_SECRET` (este último también se genera con `openssl rand -base64 32`). Sin esas variables `pnpm build` y `pnpm check` pasan, pero las rutas protegidas responden error hasta configurarlas.
+Con el proyecto enlazado a Vercel, `vercel env pull .env.local` trae `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `NEON_AUTH_BASE_URL` y `NEON_AUTH_COOKIE_SECRET` (este último también se genera con `openssl rand -base64 32`). Las rutas protegidas requieren configurar estas variables.
 
 Crear Neon, Neon Auth y Vercel desde cero: [`docs/deploy.md`](docs/deploy.md).
 
@@ -39,3 +39,17 @@ Crear Neon, Neon Auth y Vercel desde cero: [`docs/deploy.md`](docs/deploy.md).
 | `pnpm db:generate` | Genera migraciones SQL con drizzle-kit |
 | `pnpm db:migrate` | Aplica las migraciones (usa `DATABASE_URL_UNPOOLED`) |
 | `pnpm db:studio` | Drizzle Studio |
+
+## Publicación y contenido de demostración
+
+El historial de desarrollo se ha reescrito para conservar su evolución sin las guías,
+audios retirados ni planes internos. Los hashes y las firmas originales cambian. Las conversaciones, PRs y referencias de GitHub del repositorio privado original
+no se importan a este repositorio público.
+Los fixtures de pruebas son sintéticos; no representan una guía turística real.
+El audio offline requiere descarga previa; los mapas no se descargan para uso offline.
+
+## Licencia y fuentes externas
+
+Código bajo [MIT](LICENSE), copyright 2026 Gabriel Ulloa.
+La licencia no concede derechos sobre contenido obtenido de servicios externos.
+Véase [NOTICE.md](NOTICE.md) para los fixtures, audio de prueba y atribuciones.

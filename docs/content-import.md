@@ -9,7 +9,7 @@ defecto es un **dry-run**: no escribe nada.
 ## Flujo
 
 1. Preparar la carpeta (formato en [content-format.md](./content-format.md)) en, p. ej.,
-   `~/rumbo-import/<lote>/`. Los puntos internos de un sitio (#53) van en
+   `~/rumbo-import/<lote>/`. Los puntos internos de un sitio van en
    `places/<slug>/stops/<punto>/guide.es.json`. Un punto renombrado deja su guía antigua como huérfana
    con el mismo orden: el importador nunca borra, y el desempate al leer es por título.
 2. Revisar el plan: `pnpm content-import --dir ~/rumbo-import/<lote>`.
